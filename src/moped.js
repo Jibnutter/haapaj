@@ -55,6 +55,16 @@ const AIR_THROTTLE_ACCEL = 0.8; // rad/s², spinning the rear wheel lifts the no
 const AIR_BRAKE_ACCEL = 3; // rad/s², tapping the rear brake drops the nose
 const AIR_STABILITY = 4.5; // rad/s² per rad, a neutral rider drifts toward the flight path
 const AIR_RATE_DAMPING = 3; // 1/s, and stops the bike spinning by itself
+
+// Whip: in the air the rider throws the bike sideways (nose turned, bike laid over) and
+// must pull it straight again before landing.
+const WHIP_ACCEL = 10; // rad/s² while throwing it
+const WHIP_RETURN = 16; // rad/s² per rad pulling it back once you let go (weaker while holding)
+const WHIP_DAMPING = 5; // 1/s
+const MAX_WHIP = 1.2; // rad (about 70°)
+const WHIP_ROLL = 0.85; // how far the bike lays over per radian of whip
+const CRASH_WHIP_ANGLE = 0.55; // rad, landing more crossed-up than this throws you off
+const WHIP_SCRUB = 0.6; // share of speed lost per radian still crossed-up on landing
 const SUBSTEP = 1 / 240; // s, physics runs in small steps so the springs stay stable
 const BODY_RADIUS = 0.45; // m, two circles (front and back half) for building collisions
 
@@ -82,6 +92,7 @@ export function createMoped(world) {
   moped.name = 'moped';
 
   const body = new THREE.Group();
+  body.rotation.order = 'YXZ'; // whip (yaw), then pitch, then lean
   moped.add(body);
 
   // The fork is tilted back (rake), so steering turns around that tilted axis
@@ -174,6 +185,11 @@ export function createMoped(world) {
     crashReason: '',
     crashTime: 0,
     terrainPitch: 0,
+    whip: 0, // rad, nose turned sideways from the direction of travel (+ = left)
+    whipRate: 0,
+    airTime: 0,
+    maxWhip: 0,
+    lastJump: null, // { air, whip, clean, time } of the last landed jump, for the HUD
   };
   const cg = new THREE.Vector3();
   const probe = new THREE.Vector3();
@@ -187,6 +203,7 @@ export function createMoped(world) {
       speed: 0, vy: 0, pitch: 0, pitchRate: 0, steer: 0, lean: 0,
       compression: [SAG, SAG], grounded: [true, true], airborne: false,
       crashed: false, crashReason: '', crashTime: 0, terrainPitch: 0,
+      whip: 0, whipRate: 0, airTime: 0, maxWhip: 0,
     });
     body.rotation.set(0, 0, 0);
     syncObject();
@@ -322,6 +339,23 @@ export function createMoped(world) {
     state.pitch += state.pitchRate * dt;
     cg.y += state.vy * dt;
 
+    // Whip: throw the bike sideways in the air; it springs back when you let go
+    if (state.airborne && !state.crashed) {
+      const whipIn = THREE.MathUtils.clamp((input.whip || 0) + 0.6 * input.steer, -1, 1);
+      const pullBack = WHIP_RETURN * (whipIn === 0 ? 1 : 0.25);
+      state.whipRate += (whipIn * WHIP_ACCEL - pullBack * state.whip - WHIP_DAMPING * state.whipRate) * dt;
+      state.whip += state.whipRate * dt;
+      if (Math.abs(state.whip) > MAX_WHIP) {
+        state.whip = Math.sign(state.whip) * MAX_WHIP;
+        state.whipRate = 0;
+      }
+      state.airTime += dt;
+      state.maxWhip = Math.max(state.maxWhip, Math.abs(state.whip));
+    } else if (!state.crashed) {
+      state.whipRate = 0;
+      state.whip *= Math.exp(-dt * 12); // the tyres pull it straight once down
+    }
+
     // Steering: only with the front wheel down; grip limits how hard you can turn
     const maxSteer = MAX_STEER / (1 + Math.abs(state.speed) / 8);
     state.steer += ((state.crashed ? 0 : input.steer) * maxSteer - state.steer) * (1 - Math.exp(-dt * 8));
@@ -345,12 +379,23 @@ export function createMoped(world) {
       const groundPitch = Math.atan(g.slope);
       if (state.pitch - groundPitch > CRASH_LOOP_ANGLE && !state.airborne) crash('Looped out');
       else if (state.pitch - groundPitch < -CRASH_LOOP_ANGLE && !state.airborne) crash('Went over the bars');
+      else if (wasAirborne && !state.airborne && Math.abs(state.whip) > CRASH_WHIP_ANGLE) crash('Landed sideways');
       else if (wasAirborne && !state.airborne && Math.abs(state.pitch - groundPitch) > CRASH_LANDING_ANGLE) crash('Bad landing');
       else if (impact > CRASH_IMPACT_SPEED) crash('Cased it');
       else {
         const head = bodyPoint(2.1, -0.2);
         if (cg.y + head.y < world.heightAt(cg.x + fx * head.s, cg.z + fz * head.s) + 0.3) crash('Flipped');
       }
+    }
+
+    // Landed: lose speed if still a bit crossed-up, and remember the jump for the HUD
+    if (wasAirborne && !state.airborne && !state.crashed) {
+      state.speed *= 1 - Math.abs(state.whip) * WHIP_SCRUB;
+      if (state.airTime > 0.35) {
+        state.lastJump = { air: state.airTime, whip: state.maxWhip, clean: Math.abs(state.whip) < 0.15, time: performance.now() };
+      }
+      state.airTime = 0;
+      state.maxWhip = 0;
     }
   }
 
@@ -382,14 +427,16 @@ export function createMoped(world) {
     const o = bodyPoint(0, 0);
     moped.position.set(cg.x + fx * o.s, cg.y + o.y, cg.z + fz * o.s);
     body.rotation.x = -state.pitch;
-    body.rotation.z = state.crashed ? body.rotation.z : state.lean;
+    body.rotation.y = state.whip;
+    body.rotation.z = state.crashed ? body.rotation.z : state.lean - state.whip * WHIP_ROLL;
     // Wheels hang lower when the suspension is less compressed
     rearSpin.position.y = WHEEL_RADIUS - SAG + state.compression[1];
     frontSpin.position.y = -SAG + state.compression[0];
     steer.rotation.y = state.steer;
   }
 
-  function update(dt, input = { throttle: 0, brake: 0, steer: 0, lean: 0 }) {
+  // input: { throttle, brake, steer, lean, whip } (whip -1..1, + = left; only does anything in the air)
+  function update(dt, input = { throttle: 0, brake: 0, steer: 0, lean: 0, whip: 0 }) {
     if (!(dt > 0)) return; // the first frame can have dt = 0, which would divide by zero
     const steps = Math.max(1, Math.ceil(dt / SUBSTEP));
     for (let i = 0; i < steps; i++) {

@@ -19,6 +19,7 @@ const CRASH_RESET_TIME = 3; // s before you're put back on the bike after a cras
 // On foot:     WASD / arrows walk relative to the camera, Shift runs, E gets on the bike.
 // On the bike: W throttle, S brake (and paddle backwards when stopped), A/D steer,
 //              ↑/↓ shift your weight forward/back (wheelies, stoppies, pitch in the air),
+//              ←/→ whip the bike sideways in the air (straighten it before you land!),
 //              R resets the bike, E gets off when stopped.
 // world: { heightAt, surfaceAt, colliders } from createWorld.
 export function createPlayer(scene, camera, world) {
@@ -149,6 +150,7 @@ export function createPlayer(scene, camera, world) {
       brake: pressed('KeyS') ? 1 : 0,
       steer: (pressed('KeyA') ? 1 : 0) - (pressed('KeyD') ? 1 : 0),
       lean: (pressed('ArrowUp') ? 1 : 0) - (pressed('ArrowDown') ? 1 : 0),
+      whip: (pressed('ArrowLeft') ? 1 : 0) - (pressed('ArrowRight') ? 1 : 0),
     };
   }
 
@@ -255,7 +257,14 @@ function createHud() {
         const kmh = Math.round(Math.abs(state.speed) * 3.6);
         const gear = Math.abs(state.speed) < 1 ? 'N' : engine.gear;
         text = `${kmh} km/h · gear ${gear} · ${Math.round(engine.rpm / 100) * 100} rpm${state.airborne ? ' · AIR' : ''}`;
-        helpText = 'W gas · S brake · A/D steer · ↑/↓ lean · R reset'
+        // Show the last jump for a couple of seconds after landing
+        const jump = state.lastJump;
+        if (jump && performance.now() - jump.time < 2500) {
+          const deg = Math.round((jump.whip * 180) / Math.PI);
+          text += deg >= 20 ? ` · ${jump.clean ? 'Whip' : 'Sketchy whip'} ${deg}° · ${jump.air.toFixed(1)} s air`
+            : ` · ${jump.air.toFixed(1)} s air`;
+        }
+        helpText = 'W gas · S brake · A/D steer · ↑/↓ lean · ←/→ whip (in the air) · R reset'
           + (Math.abs(state.speed) < 1.5 ? ' · E get off' : '');
       } else if (mode === 'crashed') {
         text = `Crashed! ${state.crashReason}`;
