@@ -17,7 +17,7 @@ const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerH
 camera.position.set(0, 5, 12);
 
 createWorld(scene);
-const player = createPlayer(scene);
+const player = createPlayer(scene, camera);
 
 // Third-person camera: orbit around the player with the mouse
 const CAMERA_TARGET_HEIGHT = 1.4;
