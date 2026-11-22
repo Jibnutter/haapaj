@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { WORLD_SIZE } from './config.js';
+import { WORLD_SIZE, ROAD_WIDTH, SIDEWALK_WIDTH } from './config.js';
 import { createRoads, pavingMaterial } from './roads.js';
 import { flatRect } from './surfaces.js';
 import { createBuilding, createBikeShop } from './buildings.js';
-import { createJumps, heightAt } from './jumps.js';
+import { createJumps, heightAt, JUMPS_AREA } from './jumps.js';
 
 export { WORLD_SIZE };
 
@@ -63,7 +63,22 @@ export function createWorld(scene) {
     }),
   ].map((b) => b.collider);
 
-  return { sun, colliders, heightAt };
+  return { sun, colliders, heightAt, surfaceAt };
+}
+
+// Tyre grip (friction coefficient) and rolling resistance of the ground at a point
+const SURFACES = {
+  asphalt: { name: 'asphalt', grip: 1.0, roll: 0.015 },
+  dirt: { name: 'dirt', grip: 0.8, roll: 0.035 },
+  grass: { name: 'grass', grip: 0.6, roll: 0.06 },
+};
+export function surfaceAt(x, z) {
+  const a = JUMPS_AREA;
+  if (x >= a.x0 && x <= a.x1 && z >= a.z0 && z <= a.z1) return SURFACES.dirt;
+  const paved = ROAD_WIDTH / 2 + SIDEWALK_WIDTH;
+  if (Math.abs(x) < paved || Math.abs(z) < paved) return SURFACES.asphalt;
+  if (x > 13 && x < 49 && z > -11 && z < -6) return SURFACES.asphalt; // bike shop forecourt
+  return SURFACES.grass;
 }
 
 // Procedural checkered grass texture, no image assets needed

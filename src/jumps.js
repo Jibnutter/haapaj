@@ -12,11 +12,11 @@ const FEATURES = [
   // Two tabletops in a row along the road
   { type: 'tabletop', x: 18, z: 24, dir: Math.PI / 2, halfWidth: 3, h: 1.3, up: 4.5, top: 5, down: 6 },
   { type: 'tabletop', x: 42, z: 24, dir: Math.PI / 2, halfWidth: 3, h: 1.8, up: 5, top: 6, down: 7 },
-  // A gap jump: kicker, 6 m gap, landing
+  // A gap jump: kicker, 4.5 m gap, landing (needs some speed or you case it)
   { type: 'kicker', x: 20, z: 46, dir: Math.PI / 2, halfWidth: 2.5, h: 1.5, up: 4.5, back: 2.5 },
-  { type: 'landing', x: 33, z: 46, dir: Math.PI / 2, halfWidth: 3, h: 1.5, front: 2.5, down: 7 },
+  { type: 'landing', x: 31.5, z: 46, dir: Math.PI / 2, halfWidth: 3, h: 1.5, front: 2.5, down: 7 },
   // Rollers along the east side
-  { type: 'rollers', x: 76, z: 20, dir: 0, halfWidth: 3, h: 0.8, len: 5, count: 6 },
+  { type: 'rollers', x: 76, z: 20, dir: 0, halfWidth: 3, h: 0.6, len: 7, count: 5 },
   // Big tabletop going back west
   { type: 'tabletop', x: 72, z: 74, dir: -Math.PI / 2, halfWidth: 3.5, h: 2.2, up: 6, top: 7, down: 8 },
   // Round hills
@@ -26,17 +26,23 @@ const FEATURES = [
 
 const smooth = (t) => t * t * (3 - 2 * t);
 
+// Take-off ramp shape (0..1 -> 0..1): curves up for the first 60%, then a straight lip,
+// like real kickers. A lip that is still curving would flip the bike backwards.
+const CURVE_PART = 0.6;
+const LIP_SLOPE = 1 / (1 - CURVE_PART / 2);
+const kicker = (t) => (t < CURVE_PART ? (LIP_SLOPE * t * t) / (2 * CURVE_PART) : LIP_SLOPE * (t - CURVE_PART / 2));
+
 function profile(f, s) {
   switch (f.type) {
     case 'tabletop': {
       if (s < 0 || s > f.up + f.top + f.down) return 0;
-      if (s < f.up) return f.h * (s / f.up) ** 2; // gets steeper towards the lip
+      if (s < f.up) return f.h * kicker(s / f.up);
       if (s < f.up + f.top) return f.h;
       return f.h * (1 - smooth((s - f.up - f.top) / f.down));
     }
     case 'kicker': {
       if (s < 0 || s > f.up + f.back) return 0;
-      if (s < f.up) return f.h * (s / f.up) ** 2;
+      if (s < f.up) return f.h * kicker(s / f.up);
       return f.h * (1 - smooth((s - f.up) / f.back));
     }
     case 'landing': {

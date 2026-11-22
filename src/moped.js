@@ -4,17 +4,7 @@ import { WORLD_SIZE } from './config.js';
 import { pushOut } from './collision.js';
 
 const MODEL_URL = '/models/mopo.glb'; // "mopo" by constantin.parvu, CC-BY-4.0 (see CREDITS.md)
-
-const MAX_SPEED = 13; // m/s (about 45 km/h, like a real moped)
-const MAX_REVERSE = 2;
-const ACCEL = 5;
-const BRAKE = 12;
-const DRAG = 1.5;
-const MAX_STEER = 0.5; // rad
 const WHEEL_RADIUS = 0.3; // m, the model is scaled so its wheels get this size
-const GRAVITY = 20; // m/s², a bit stronger than real gravity so jumps feel snappy
-const MAX_LAUNCH = 9; // m/s, cap on upward speed from ramps
-const BODY_RADIUS = 0.45; // m, two circles of this size (front and back half) for collisions
 
 // Facts about the model file (in its own units; it is already +y up and +z forward)
 const MODEL = {
@@ -31,13 +21,58 @@ const MODEL = {
 const SCALE = WHEEL_RADIUS / MODEL.wheelRadius;
 const WHEELBASE = (MODEL.frontWheelZ - MODEL.rearWheelZ) * SCALE;
 
-// The moped. Origin is on the ground, midway between the wheels; front is +z.
-//   moped           – position, height and heading (yaw)
-//     body          – pitches with the ground and leans into turns; rider sits here
+// ---- Physics tuning (SI units) -------------------------------------------------
+// The bike is simulated as a rigid body pitching in its own vertical plane, held up by
+// a spring-damper on each wheel. Engine and brake forces act at the tyre contact
+// patch, below the centre of mass, which is what makes wheelies and nose dives happen.
+const GRAVITY = 14; // m/s², stronger than Earth so jumps don't feel floaty at this scale
+const MASS = 180; // kg, bike + rider
+const PITCH_INERTIA = 110; // kg·m²
+const CG_HEIGHT = 0.85; // m above the ground at rest
+const SPRING = 15000; // N/m per wheel
+const DAMPING = 1200; // N·s/m per wheel
+const MAX_DAMPER_FORCE = 2000; // N, dampers soften on big hits like real high-speed valving
+const SAG = (MASS * GRAVITY) / (2 * SPRING); // static compression
+const TRAVEL = 0.3; // m of suspension travel before bottoming out
+const BOTTOM_SPRING = 250000; // N/m once bottomed out
+const BOTTOM_DAMPING = 6000;
+const ENGINE_POWER = 11000; // W
+const MAX_DRIVE = 1400; // N, low-gear pull. Just under what lifts the front by itself, so wheelies need you to lean back
+const MAX_BRAKE = 1450; // N, likewise just short of a stoppie unless you lean forward
+const MAX_SPEED = 25; // m/s (90 km/h), top gear rev limit
+const MAX_REVERSE = 1.5; // m/s, paddling backwards with your feet
+const BRAKE_GRIP = 0.95; // share of available grip the brakes can use
+const AIR_DRAG = 0.35; // N per (m/s)²
+const MAX_STEER = 0.55; // rad at walking speed
+const RIDER_DAMPING = 900; // N·m·s, the rider's arms and legs soak up pitching relative to the ground
+const LEAN_TORQUE = 650; // N·m from shifting the rider's weight on the ground
+const AIR_LEAN_ACCEL = 4.5; // rad/s² of pitch from body English in the air
+const AIR_THROTTLE_ACCEL = 0.8; // rad/s², spinning the rear wheel lifts the nose
+const AIR_BRAKE_ACCEL = 3; // rad/s², tapping the rear brake drops the nose
+const AIR_STABILITY = 4.5; // rad/s² per rad, a neutral rider drifts toward the flight path
+const AIR_RATE_DAMPING = 3; // 1/s, and stops the bike spinning by itself
+const SUBSTEP = 1 / 240; // s, physics runs in small steps so the springs stay stable
+const BODY_RADIUS = 0.45; // m, two circles (front and back half) for building collisions
+
+// Crash rules
+const CRASH_LOOP_ANGLE = 1.25; // rad, wheelie past this and you loop out
+const CRASH_LANDING_ANGLE = 0.95; // rad, landing this far off the slope throws you off
+const CRASH_IMPACT_SPEED = 11; // m/s into bottomed-out suspension (casing a jump)
+const CRASH_WALL_SPEED = 8; // m/s into a building
+
+// Wheel positions in body space (relative to the ground point under the middle of the bike)
+const WHEELS = [
+  { z: WHEELBASE / 2, front: true },
+  { z: -WHEELBASE / 2, front: false },
+];
+
+// The bike. Its origin is on the ground, midway between the wheels; front is +z.
+//   moped           – position and heading (yaw)
+//     body          – pitch and lean; rider sits here
 //       steerAxis   – tilted like the fork
 //         steer     – front end that turns with the handlebars
-// The 3D model loads in the background; driving works before it has loaded.
-// world: { heightAt(x, z), colliders } from createWorld.
+// The 3D model loads in the background; riding works before it has loaded.
+// world: { heightAt(x, z), surfaceAt(x, z), colliders } from createWorld.
 export function createMoped(world) {
   const moped = new THREE.Group();
   moped.name = 'moped';
@@ -53,7 +88,7 @@ export function createMoped(world) {
   const steer = new THREE.Group();
   steerAxis.add(steer);
 
-  // Wheel spin pivots at each axle
+  // Wheel pivots at each axle; they spin, and slide with the suspension
   const frontSpin = new THREE.Group();
   steer.add(frontSpin);
   const rearSpin = new THREE.Group();
@@ -94,92 +129,265 @@ export function createMoped(world) {
     move(MODEL.rearWheel, rearSpin);
   }, undefined, (err) => console.error('Could not load moped model', err));
 
-  const state = { speed: 0, steer: 0, vy: 0, grounded: true, pitch: 0, lastGround: 0 };
-  const limit = WORLD_SIZE / 2 - 1.5;
+  // ---- State --------------------------------------------------------------------
+  // The centre of mass (x, y, z) moves; the bike pitches around it.
+  const state = {
+    speed: 0, // m/s along the heading
+    vy: 0, // m/s vertical
+    pitch: 0, // rad, nose up is positive
+    pitchRate: 0,
+    steer: 0,
+    lean: 0, // visual lean into turns
+    compression: [SAG, SAG],
+    grounded: [true, true],
+    airborne: false,
+    crashed: false,
+    crashReason: '',
+    crashTime: 0,
+    terrainPitch: 0,
+  };
+  const cg = new THREE.Vector3();
   const probe = new THREE.Vector3();
+  const limit = WORLD_SIZE / 2 - 1.5;
 
-  // throttle: -1..1 (W/S), steerInput: -1..1 (A = +1 left, D = -1 right)
-  function update(dt, throttle = 0, steerInput = 0) {
-    const pos = moped.position;
+  // Put the bike upright and still, sitting on its suspension at (x, z)
+  function placeAt(x, z, yaw = moped.rotation.y) {
+    moped.rotation.y = yaw;
+    cg.set(x, world.heightAt(x, z) + CG_HEIGHT, z);
+    Object.assign(state, {
+      speed: 0, vy: 0, pitch: 0, pitchRate: 0, steer: 0, lean: 0,
+      compression: [SAG, SAG], grounded: [true, true], airborne: false,
+      crashed: false, crashReason: '', crashTime: 0, terrainPitch: 0,
+    });
+    body.rotation.set(0, 0, 0);
+    syncObject();
+  }
 
-    // Speed (no gas or brakes in the air)
-    if (!state.grounded) {
-      // keep flying
-    } else if (throttle > 0) {
-      state.speed += (state.speed < 0 ? BRAKE : ACCEL) * dt;
-    } else if (throttle < 0) {
-      state.speed -= (state.speed > 0 ? BRAKE : ACCEL * 0.5) * dt;
-    } else {
-      const drop = DRAG * dt;
-      state.speed = Math.abs(state.speed) <= drop ? 0 : state.speed - Math.sign(state.speed) * drop;
+  function heading() {
+    return { fx: Math.sin(moped.rotation.y), fz: Math.cos(moped.rotation.y) };
+  }
+
+  // A point fixed to the bike: body-space height ly above the ground point and lz forward.
+  // Returns its offset from the centre of mass: s (forward along heading) and y (up).
+  function bodyPoint(ly, lz) {
+    const c = Math.cos(state.pitch);
+    const sn = Math.sin(state.pitch);
+    const ry = ly - CG_HEIGHT;
+    return { s: lz * c - ry * sn, y: lz * sn + ry * c };
+  }
+
+  // Ground height and slope (rise per meter along the heading) at a point
+  function groundAt(x, z, fx, fz) {
+    const e = 0.15;
+    const h = world.heightAt(x, z);
+    const slope = (world.heightAt(x + fx * e, z + fz * e) - world.heightAt(x - fx * e, z - fz * e)) / (2 * e);
+    return { h, slope };
+  }
+
+  function crash(reason) {
+    if (state.crashed) return;
+    state.crashed = true;
+    state.crashReason = reason;
+    state.crashTime = 0;
+  }
+
+  // input: { throttle 0..1, brake 0..1, steer -1..1 (A = +1), lean -1..1 (forward = +1) }
+  function step(dt, input) {
+    const { fx, fz } = heading();
+    const surface = world.surfaceAt(cg.x, cg.z);
+    let totalLoad = 0;
+    let rearLoad = 0;
+    let frontLoad = 0;
+    let force = 0; // vertical
+    let torque = 0; // pitch
+    let along = 0; // along the heading
+    const wasAirborne = state.airborne;
+    let impact = 0;
+
+    // Suspension: each wheel pushes up when the ground is inside its reach
+    WHEELS.forEach((w, i) => {
+      const p = bodyPoint(WHEEL_RADIUS - SAG, w.z); // wheel centre with the spring fully extended
+      const wx = cg.x + fx * p.s;
+      const wz = cg.z + fz * p.s;
+      const g = groundAt(wx, wz, fx, fz);
+      const c = g.h + WHEEL_RADIUS - (cg.y + p.y); // how far the spring is squeezed
+      const pointVy = state.vy + state.pitchRate * p.s;
+      const closing = g.slope * state.speed - pointVy; // how fast it's being squeezed
+      let f = 0;
+      if (c > 0) {
+        f = SPRING * c + THREE.MathUtils.clamp(DAMPING * closing, -MAX_DAMPER_FORCE, MAX_DAMPER_FORCE);
+        if (c > TRAVEL) {
+          f += BOTTOM_SPRING * (c - TRAVEL) + BOTTOM_DAMPING * Math.max(closing, 0);
+          impact = Math.max(impact, closing);
+        }
+        f = Math.max(f, 0);
+      }
+      state.compression[i] = THREE.MathUtils.clamp(c, 0, TRAVEL);
+      state.grounded[i] = c > 0;
+      force += f;
+      torque += p.s * f;
+      along -= f * g.slope; // the ground pushes back when riding uphill
+      totalLoad += f;
+      if (w.front) frontLoad = f; else rearLoad = f;
+
+      // Way past the end of travel (e.g. after a big drop): move the bike out of the ground
+      if (c > TRAVEL + 0.12) {
+        cg.y += c - TRAVEL - 0.12;
+        state.vy = Math.max(state.vy, g.slope * state.speed - state.pitchRate * p.s);
+      }
+    });
+    state.airborne = !state.grounded[0] && !state.grounded[1];
+
+    // Rider damping: resist pitching faster than the ground under the wheels does
+    const half = WHEELBASE / 2;
+    const terrainPitch = Math.atan2(
+      world.heightAt(cg.x + fx * half, cg.z + fz * half) - world.heightAt(cg.x - fx * half, cg.z - fz * half),
+      WHEELBASE,
+    );
+    const terrainRate = dt > 0 ? (terrainPitch - state.terrainPitch) / dt : 0;
+    state.terrainPitch = terrainPitch;
+    // With one wheel up (wheelie, leaving a lip) the ground under the other wheel is no
+    // reference, so then it only resists rotating at all.
+    const bothDown = state.grounded[0] && state.grounded[1];
+    if (!state.airborne) torque -= RIDER_DAMPING * (state.pitchRate - (bothDown ? terrainRate : 0));
+
+    if (!state.crashed) {
+      // Engine, through the rear tyre, limited by grip
+      const rearGrip = surface.grip * rearLoad;
+      if (input.throttle > 0 && state.grounded[1] && state.speed < MAX_SPEED) {
+        const drive = input.throttle * Math.min(ENGINE_POWER / Math.max(state.speed, 1), MAX_DRIVE, rearGrip);
+        along += drive;
+        torque += drive * CG_HEIGHT; // pushes the nose up (wheelie)
+      }
+      // Brakes, mostly the front, limited by grip
+      if (input.brake > 0 && state.speed > 0.05) {
+        const braking = input.brake * Math.min(BRAKE_GRIP * surface.grip * totalLoad, MAX_BRAKE);
+        along -= braking;
+        torque -= braking * CG_HEIGHT; // pushes the nose down
+      } else if (input.brake > 0 && state.speed > -MAX_REVERSE && !state.airborne) {
+        along -= input.brake * MASS * 1.5; // paddle backwards
+      }
+      // Rider weight: forward pushes the front down, back lifts it
+      if (!state.airborne) torque -= input.lean * LEAN_TORQUE;
     }
-    state.speed = THREE.MathUtils.clamp(state.speed, -MAX_REVERSE, MAX_SPEED);
 
-    // Steering: less steering angle at high speed so it stays controllable
-    const maxSteer = MAX_STEER * (1 - 0.6 * Math.min(Math.abs(state.speed) / MAX_SPEED, 1));
-    const k = 1 - Math.exp(-dt * 8);
-    state.steer += (steerInput * maxSteer - state.steer) * k;
-    steer.rotation.y = state.steer;
+    // Rolling resistance and air drag
+    const roll = surface.roll * totalLoad;
+    along -= Math.sign(state.speed) * (roll + AIR_DRAG * state.speed * state.speed);
+    if (!state.airborne && totalLoad > 0 && Math.abs(state.speed) < 0.3 && !(input.throttle > 0) && !(input.brake > 0)) {
+      along = 0; // parked
+      state.speed *= 0.8;
+    }
 
-    // Bicycle model: turning rate depends on speed and steering angle (only with wheels on the ground)
-    if (state.grounded) moped.rotation.y += (state.speed * Math.tan(state.steer)) / WHEELBASE * dt;
-    const fx = Math.sin(moped.rotation.y);
-    const fz = Math.cos(moped.rotation.y);
-    pos.x += fx * state.speed * dt;
-    pos.z += fz * state.speed * dt;
+    // Integrate
+    state.speed += (along / MASS) * dt;
+    if (state.crashed) state.speed *= Math.exp(-dt * (state.airborne ? 0.2 : 2.5)); // sliding on its side
+    state.vy += (force / MASS - GRAVITY) * dt;
+    let pitchAccel = torque / PITCH_INERTIA;
+    if (state.airborne && !state.crashed) {
+      pitchAccel += -input.lean * AIR_LEAN_ACCEL + input.throttle * AIR_THROTTLE_ACCEL - input.brake * AIR_BRAKE_ACCEL;
+      const flightPath = Math.atan2(state.vy, Math.max(Math.abs(state.speed), 2)) * 0.7;
+      pitchAccel += AIR_STABILITY * (flightPath - state.pitch) - AIR_RATE_DAMPING * state.pitchRate;
+    }
+    state.pitchRate += pitchAccel * dt;
+    state.pitch += state.pitchRate * dt;
+    cg.y += state.vy * dt;
 
-    // Bump into buildings: check a circle over the front half and one over the back half
-    for (const offset of [WHEELBASE / 4, -WHEELBASE / 4]) {
-      probe.set(pos.x + fx * offset, 0, pos.z + fz * offset);
-      if (pushOut(probe, BODY_RADIUS, world.colliders)) {
-        pos.x = probe.x - fx * offset;
-        pos.z = probe.z - fz * offset;
-        if (Math.sign(state.speed) === Math.sign(offset)) state.speed *= -0.2; // small bounce back
+    // Steering: only with the front wheel down; grip limits how hard you can turn
+    const maxSteer = MAX_STEER / (1 + Math.abs(state.speed) / 8);
+    state.steer += ((state.crashed ? 0 : input.steer) * maxSteer - state.steer) * (1 - Math.exp(-dt * 8));
+    let yawRate = 0;
+    if (state.grounded[0] && !state.crashed) {
+      yawRate = (state.speed * Math.tan(state.steer)) / WHEELBASE;
+      const maxYaw = (surface.grip * GRAVITY) / Math.max(Math.abs(state.speed), 0.1);
+      yawRate = THREE.MathUtils.clamp(yawRate, -maxYaw, maxYaw);
+      moped.rotation.y += yawRate * dt;
+    }
+    cg.x += fx * state.speed * dt;
+    cg.z += fz * state.speed * dt;
+
+    // Lean into turns like a real bike: tan(lean) = sideways acceleration / gravity
+    const targetLean = state.crashed ? 0 : -Math.atan((state.speed * yawRate) / GRAVITY);
+    state.lean += (THREE.MathUtils.clamp(targetLean, -0.9, 0.9) - state.lean) * (1 - Math.exp(-dt * 6));
+
+    // Crash checks
+    if (!state.crashed) {
+      const g = groundAt(cg.x, cg.z, fx, fz);
+      const groundPitch = Math.atan(g.slope);
+      if (state.pitch - groundPitch > CRASH_LOOP_ANGLE && !state.airborne) crash('Looped out');
+      else if (state.pitch - groundPitch < -CRASH_LOOP_ANGLE && !state.airborne) crash('Went over the bars');
+      else if (wasAirborne && !state.airborne && Math.abs(state.pitch - groundPitch) > CRASH_LANDING_ANGLE) crash('Bad landing');
+      else if (impact > CRASH_IMPACT_SPEED) crash('Cased it');
+      else {
+        const head = bodyPoint(2.1, -0.2);
+        if (cg.y + head.y < world.heightAt(cg.x + fx * head.s, cg.z + fz * head.s) + 0.3) crash('Flipped');
       }
     }
+  }
 
-    // Stop at the edge of the world
-    const cx = THREE.MathUtils.clamp(pos.x, -limit, limit);
-    const cz = THREE.MathUtils.clamp(pos.z, -limit, limit);
-    if (cx !== pos.x || cz !== pos.z) state.speed = 0;
-    pos.x = cx;
-    pos.z = cz;
-
-    // Height: follow the ground, or fly when the ground drops away faster than gravity pulls
-    const half = WHEELBASE / 2;
-    const hFront = world.heightAt(pos.x + fx * half, pos.z + fz * half);
-    const hRear = world.heightAt(pos.x - fx * half, pos.z - fz * half);
-    const ground = (hFront + hRear) / 2;
-    const groundVy = dt > 0 ? (ground - state.lastGround) / dt : 0;
-    state.lastGround = ground;
-
-    state.vy -= GRAVITY * dt;
-    pos.y += state.vy * dt;
-    let targetPitch;
-    if (pos.y <= ground) {
-      // On the ground: ride along the slope. Going up a ramp gives upward speed,
-      // which carries the moped into the air off the lip.
-      state.vy = state.grounded ? Math.min(groundVy, MAX_LAUNCH) : Math.min(groundVy, 0);
-      pos.y = ground;
-      state.grounded = true;
-      targetPitch = Math.atan2(hFront - hRear, WHEELBASE);
-    } else {
-      state.grounded = false;
-      // In the air the nose follows the flight path
-      targetPitch = Math.atan2(state.vy, Math.max(Math.abs(state.speed), 2)) * 0.8;
+  // Buildings and the edge of the world
+  function collide() {
+    const { fx, fz } = heading();
+    for (const offset of [WHEELBASE / 4, -WHEELBASE / 4]) {
+      probe.set(cg.x + fx * offset, 0, cg.z + fz * offset);
+      if (pushOut(probe, BODY_RADIUS, world.colliders)) {
+        cg.x = probe.x - fx * offset;
+        cg.z = probe.z - fz * offset;
+        if (Math.sign(state.speed) === Math.sign(offset)) {
+          if (Math.abs(state.speed) > CRASH_WALL_SPEED) crash('Hit a wall');
+          state.speed *= -0.2;
+        }
+      }
     }
-    state.pitch += (targetPitch - state.pitch) * (1 - Math.exp(-dt * (state.grounded ? 20 : 4)));
+    const cx = THREE.MathUtils.clamp(cg.x, -limit, limit);
+    const cz = THREE.MathUtils.clamp(cg.z, -limit, limit);
+    if (cx !== cg.x || cz !== cg.z) state.speed = 0;
+    cg.x = cx;
+    cg.z = cz;
+  }
 
-    // Pitch with the ground and lean into turns
-    const lean = -state.steer * Math.min(Math.abs(state.speed) / MAX_SPEED, 1) * 1.1 * Math.sign(state.speed || 1);
-    body.rotation.z += (lean - body.rotation.z) * k;
+  // Place the 3D objects from the physics state
+  function syncObject() {
+    const { fx, fz } = heading();
+    // The object's origin is the ground point under the middle of the bike
+    const o = bodyPoint(0, 0);
+    moped.position.set(cg.x + fx * o.s, cg.y + o.y, cg.z + fz * o.s);
     body.rotation.x = -state.pitch;
+    body.rotation.z = state.crashed ? body.rotation.z : state.lean;
+    // Wheels hang lower when the suspension is less compressed
+    rearSpin.position.y = WHEEL_RADIUS - SAG + state.compression[1];
+    frontSpin.position.y = -SAG + state.compression[0];
+    steer.rotation.y = state.steer;
+  }
 
-    // Roll the wheels
+  function update(dt, input = { throttle: 0, brake: 0, steer: 0, lean: 0 }) {
+    if (!(dt > 0)) return; // the first frame can have dt = 0, which would divide by zero
+    const steps = Math.max(1, Math.ceil(dt / SUBSTEP));
+    for (let i = 0; i < steps; i++) {
+      step(dt / steps, input);
+      collide();
+    }
+    if (state.crashed) {
+      // Fall over onto its side
+      state.crashTime += dt;
+      body.rotation.z += (1.35 - body.rotation.z) * (1 - Math.exp(-dt * 5));
+      state.pitch *= Math.exp(-dt * 3);
+      state.pitchRate = 0;
+    }
+    syncObject();
+
     const roll = (state.speed / WHEEL_RADIUS) * dt;
     frontSpin.rotation.x += roll;
     rearSpin.rotation.x += roll;
   }
 
-  return { object: moped, seat, riderPose, state, update };
+  placeAt(0, 0, 0);
+
+  return {
+    object: moped, seat, riderPose, state, update, placeAt,
+    get velocity() {
+      const { fx, fz } = heading();
+      return new THREE.Vector3(fx * state.speed, state.vy, fz * state.speed);
+    },
+  };
 }

@@ -8,78 +8,97 @@ const WALK_SPEED = 4; // m/s
 const RUN_SPEED = 8; // m/s, hold Shift
 const TURN_RATE = 12; // how quickly the person turns to face the walking direction
 const UP = new THREE.Vector3(0, 1, 0);
-const MOUNT_DISTANCE = 2.2; // how close you must be to get on the moped
+const MOUNT_DISTANCE = 2.2; // how close you must be to get on the bike
 const PERSON_RADIUS = 0.35; // m, for bumping into buildings
+const GRAVITY = 14;
+const CRASH_RESET_TIME = 3; // s before you're put back on the bike after a crash
 
-// The player: a person you walk around with WASD / arrow keys.
-// WASD walks relative to the camera (W = away from the camera).
-// Press E next to the moped to ride it; E again to get off.
-// On the moped, W/S is throttle/brake and A/D steers.
-// world: { heightAt(x, z), colliders } from createWorld.
+// The player: a person you walk around with, who can ride the bike.
+//
+// On foot:     WASD / arrows walk relative to the camera, Shift runs, E gets on the bike.
+// On the bike: W throttle, S brake (and paddle backwards when stopped), A/D steer,
+//              ↑/↓ shift your weight forward/back (wheelies, stoppies, pitch in the air),
+//              R resets the bike, E gets off when stopped.
+// world: { heightAt, surfaceAt, colliders } from createWorld.
 export function createPlayer(scene, camera, world) {
-  // Start outside the bike shop, with the moped parked next to you
+  // Start outside the bike shop, with the bike parked next to you
   const person = createPerson();
   person.position.set(28, 0, -7.5);
   scene.add(person);
 
-  const moped = createMoped(world);
-  moped.object.position.set(33, 0, -8.6);
-  moped.object.rotation.y = Math.PI / 2;
-  scene.add(moped.object);
+  const bike = createMoped(world);
+  scene.add(bike.object);
+  bike.placeAt(33, -8.6, Math.PI / 2);
 
-  let riding = false;
+  let mode = 'walking'; // 'walking' | 'riding' | 'crashed'
+  const ragdoll = { velocity: new THREE.Vector3(), spin: 0 };
 
   const keys = new Set();
   addEventListener('keydown', (e) => {
     keys.add(e.code);
-    if (e.code === 'KeyE' && !e.repeat) toggleRide();
+    if (e.repeat) return;
+    if (e.code === 'KeyE') toggleRide();
+    if (e.code === 'KeyR' && mode !== 'walking') resetBike();
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
 
-  const hint = document.createElement('div');
-  Object.assign(hint.style, {
-    position: 'fixed', bottom: '24px', left: '50%', transform: 'translateX(-50%)',
-    padding: '8px 14px', borderRadius: '6px', background: 'rgba(0,0,0,0.55)',
-    color: '#fff', font: '15px system-ui, sans-serif', pointerEvents: 'none', display: 'none',
-  });
-  document.body.appendChild(hint);
-  const setHint = (text) => {
-    hint.textContent = text;
-    hint.style.display = text ? 'block' : 'none';
-  };
+  const hud = createHud();
 
   const pressed = (...codes) => codes.some((c) => keys.has(c));
   const forward = new THREE.Vector3();
   const side = new THREE.Vector3();
   const move = new THREE.Vector3();
 
-  function nearMoped() {
-    const dx = person.position.x - moped.object.position.x;
-    const dz = person.position.z - moped.object.position.z;
+  function nearBike() {
+    const dx = person.position.x - bike.object.position.x;
+    const dz = person.position.z - bike.object.position.z;
     return Math.hypot(dx, dz) < MOUNT_DISTANCE;
   }
 
+  function sitOnBike() {
+    bike.seat.add(person);
+    person.position.set(0, 0, 0);
+    person.rotation.set(0, 0, 0);
+  }
+
   function toggleRide() {
-    if (!riding && nearMoped()) {
-      riding = true;
-      moped.seat.add(person);
-      person.position.set(0, 0, 0);
-      person.rotation.set(0, 0, 0);
-    } else if (riding) {
-      // Only get off when (almost) stopped
-      if (Math.abs(moped.state.speed) > 1.5) return;
-      riding = false;
-      moped.state.speed = 0;
+    if (mode === 'walking' && nearBike() && !bike.state.crashed) {
+      mode = 'riding';
+      sitOnBike();
+    } else if (mode === 'riding') {
+      // Only get off when (almost) stopped and on the ground
+      if (Math.abs(bike.state.speed) > 1.5 || bike.state.airborne) return;
+      mode = 'walking';
+      bike.state.speed = 0;
       scene.add(person);
-      // Step off to the left side of the moped
-      const yaw = moped.object.rotation.y;
+      // Step off to the left side of the bike
+      const yaw = bike.object.rotation.y;
       side.set(Math.cos(yaw), 0, -Math.sin(yaw));
-      person.position.copy(moped.object.position).addScaledVector(side, 0.9);
+      person.position.copy(bike.object.position).addScaledVector(side, 0.9);
       pushOut(person.position, PERSON_RADIUS, world.colliders);
       person.position.y = world.heightAt(person.position.x, person.position.z);
       person.rotation.set(0, yaw, 0);
     }
+  }
+
+  // Throw the rider off the bike
+  function ejectRider() {
+    mode = 'crashed';
+    scene.attach(person); // keeps its current place in the world
+    person.rotation.set(0, bike.object.rotation.y, 0);
+    ragdoll.velocity.copy(bike.velocity).multiplyScalar(0.8);
+    ragdoll.velocity.y = Math.max(ragdoll.velocity.y, 0) + 3;
+    ragdoll.spin = 4 + Math.abs(bike.state.speed) * 0.4;
+  }
+
+  // Put the bike back on its wheels where it is, with the rider on it
+  function resetBike() {
+    const p = bike.object.position.clone();
+    pushOut(p, 1, world.colliders);
+    bike.placeAt(p.x, p.z, bike.object.rotation.y);
+    mode = 'riding';
+    sitOnBike();
   }
 
   // Walking is relative to the camera: W walks away from the camera, A/D strafe
@@ -117,25 +136,102 @@ export function createPlayer(scene, camera, world) {
     person.userData.animate(dt, speed);
   }
 
-  function update(dt) {
-    if (riding) {
-      const throttle = (pressed('KeyW', 'ArrowUp') ? 1 : 0) - (pressed('KeyS', 'ArrowDown') ? 1 : 0);
-      const steer = (pressed('KeyA', 'ArrowLeft') ? 1 : 0) - (pressed('KeyD', 'ArrowRight') ? 1 : 0);
-      moped.update(dt, throttle, steer);
-      person.userData.animate(dt, 0, moped.riderPose);
-      const kmh = Math.round(Math.abs(moped.state.speed) * 3.6);
-      setHint(Math.abs(moped.state.speed) > 1.5 ? `${kmh} km/h` : `${kmh} km/h · E – get off`);
-    } else {
-      moped.update(dt); // lets it coast to a stop if you jump off
-      updateWalking(dt);
-      setHint(nearMoped() ? 'E – ride moped' : '');
+  function bikeInput() {
+    return {
+      throttle: pressed('KeyW') ? 1 : 0,
+      brake: pressed('KeyS') ? 1 : 0,
+      steer: (pressed('KeyA') ? 1 : 0) - (pressed('KeyD') ? 1 : 0),
+      lean: (pressed('ArrowUp') ? 1 : 0) - (pressed('ArrowDown') ? 1 : 0),
+    };
+  }
+
+  // The rider moves their body with the lean input
+  let riderLean = 0;
+  function updateRider(dt, lean) {
+    riderLean += (lean - riderLean) * (1 - Math.exp(-dt * 10));
+    person.position.set(0, 0, riderLean * 0.18);
+    person.rotation.x = riderLean * 0.35;
+    person.userData.animate(dt, 0, bike.riderPose);
+  }
+
+  // Tumble through the air, then slide to a stop lying on the ground
+  function updateRagdoll(dt) {
+    const p = person.position;
+    ragdoll.velocity.y -= GRAVITY * dt;
+    p.addScaledVector(ragdoll.velocity, dt);
+    pushOut(p, PERSON_RADIUS, world.colliders);
+    const ground = world.heightAt(p.x, p.z) + 0.15;
+    if (p.y <= ground) {
+      p.y = ground;
+      ragdoll.velocity.y = 0;
+      const friction = Math.exp(-dt * 3);
+      ragdoll.velocity.x *= friction;
+      ragdoll.velocity.z *= friction;
+      ragdoll.spin *= Math.exp(-dt * 6);
+      // Settle lying on the back
+      person.rotation.x += (-Math.PI / 2 - person.rotation.x) * (1 - Math.exp(-dt * 6));
     }
+    person.rotation.x -= ragdoll.spin * dt;
+    person.userData.animate(dt, 0, { legs: -0.3, arms: -2.6, spread: 0.45 });
+  }
+
+  function update(dt) {
+    if (mode === 'riding') {
+      const input = bikeInput();
+      bike.update(dt, input);
+      if (bike.state.crashed) ejectRider();
+      else updateRider(dt, input.lean);
+    } else if (mode === 'crashed') {
+      bike.update(dt);
+      updateRagdoll(dt);
+      if (bike.state.crashTime > CRASH_RESET_TIME) resetBike();
+    } else {
+      bike.update(dt); // lets it roll to a stop if you jump off
+      updateWalking(dt);
+    }
+    hud.show(mode, bike.state, nearBike());
   }
 
   // World position the camera should follow
   function getFocus(target) {
-    return (riding ? moped.object : person).getWorldPosition(target);
+    return (mode === 'walking' ? person : bike.object).getWorldPosition(target);
   }
 
   return { update, getFocus };
+}
+
+// On-screen text: speed and controls while riding, prompts and crash messages
+function createHud() {
+  const box = document.createElement('div');
+  Object.assign(box.style, {
+    position: 'fixed', bottom: '24px', left: '50%', transform: 'translateX(-50%)',
+    padding: '8px 14px', borderRadius: '6px', background: 'rgba(0,0,0,0.55)', textAlign: 'center',
+    color: '#fff', font: '15px system-ui, sans-serif', pointerEvents: 'none', display: 'none',
+  });
+  const main = document.createElement('div');
+  const help = document.createElement('div');
+  Object.assign(help.style, { fontSize: '12px', opacity: '0.75', marginTop: '3px' });
+  box.append(main, help);
+  document.body.appendChild(box);
+
+  return {
+    show(mode, state, nearBike) {
+      let text = '';
+      let helpText = '';
+      if (mode === 'riding') {
+        const kmh = Math.round(Math.abs(state.speed) * 3.6);
+        text = `${kmh} km/h${state.airborne ? ' · AIR' : ''}`;
+        helpText = 'W gas · S brake · A/D steer · ↑/↓ lean · R reset'
+          + (Math.abs(state.speed) < 1.5 ? ' · E get off' : '');
+      } else if (mode === 'crashed') {
+        text = `Crashed! ${state.crashReason}`;
+        helpText = 'R to reset';
+      } else if (nearBike) {
+        text = 'E – ride bike';
+      }
+      main.textContent = text;
+      help.textContent = helpText;
+      box.style.display = text ? 'block' : 'none';
+    },
+  };
 }
