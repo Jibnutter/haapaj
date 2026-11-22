@@ -13,7 +13,7 @@ document.body.appendChild(renderer.domElement);
 
 // Scene + camera
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.05, 1000);
 const world = createWorld(scene);
 const player = createPlayer(scene, camera, world);
 
@@ -28,6 +28,100 @@ controls.maxPolarAngle = Math.PI / 2 - 0.05; // don't go below the ground
 const focus = player.getFocus(new THREE.Vector3());
 controls.target.copy(focus).setY(focus.y + CAMERA_TARGET_HEIGHT);
 camera.position.copy(focus).add(new THREE.Vector3(1, 4, 14)); // start behind, looking north at the bike shop
+
+// ---- First person (toggle with V) ------------------------------------------------
+// Walking: the mouse aims the view (click to capture the mouse, Esc to release).
+// Riding: helmet cam that moves with the bike; the mouse glances around and the view
+// drifts back to straight ahead when you stop moving the mouse.
+// During a crash the view switches to third person until you're back on the bike.
+const MOUSE_SENSITIVITY = 0.0025;
+const FIRST_PERSON_FOV = 75;
+const THIRD_PERSON_FOV = 60;
+const RIDING_LOOK_DOWN = 0.3; // rad, riders look a bit down the track, which also shows the bars
+let firstPerson = false;
+const look = { yaw: 0, pitch: 0, lastMove: 0 }; // walking: absolute; riding: offset from the bike
+let lastMode = player.mode;
+let usingOrbit = true;
+
+const eyePos = new THREE.Vector3();
+const eyeQuat = new THREE.Quaternion();
+const turnAround = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI); // the eye looks +z, a camera looks -z
+const glance = new THREE.Quaternion();
+const glanceEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const dir = new THREE.Vector3();
+
+function cameraYaw() {
+  camera.getWorldDirection(dir);
+  return Math.atan2(-dir.x, -dir.z);
+}
+
+function setFirstPerson(on) {
+  firstPerson = on;
+  player.setFirstPerson(on);
+  camera.fov = on ? FIRST_PERSON_FOV : THIRD_PERSON_FOV;
+  camera.updateProjectionMatrix();
+  resetLook();
+  if (!on && document.pointerLockElement) document.exitPointerLock();
+}
+
+// Start looking where the camera already looks (walking) or straight ahead (riding)
+function resetLook() {
+  look.yaw = player.mode === 'walking' ? cameraYaw() : 0;
+  look.pitch = 0;
+}
+
+// Put the orbit camera behind the player, keeping the current viewing direction
+function placeOrbitCamera() {
+  player.getFocus(focus);
+  const yaw = cameraYaw();
+  controls.target.copy(focus).setY(focus.y + CAMERA_TARGET_HEIGHT);
+  camera.position.set(focus.x + Math.sin(yaw) * 8, focus.y + 4, focus.z + Math.cos(yaw) * 8);
+  camera.lookAt(controls.target);
+}
+
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyV' && !e.repeat) setFirstPerson(!firstPerson);
+});
+renderer.domElement.addEventListener('click', () => {
+  if (firstPerson && !document.pointerLockElement) renderer.domElement.requestPointerLock();
+});
+addEventListener('mousemove', (e) => {
+  if (!firstPerson || document.pointerLockElement !== renderer.domElement) return;
+  look.yaw -= e.movementX * MOUSE_SENSITIVITY;
+  look.pitch = THREE.MathUtils.clamp(look.pitch - e.movementY * MOUSE_SENSITIVITY, -1.4, 1.4);
+  look.lastMove = performance.now();
+});
+
+function updateFirstPerson(dt) {
+  player.getEye(eyePos, eyeQuat);
+  camera.position.copy(eyePos);
+  if (player.mode === 'riding') {
+    // Glances drift back to straight ahead after a moment without mouse movement
+    if (performance.now() - look.lastMove > 800) {
+      const k = Math.exp(-dt * 2.5);
+      look.yaw *= k;
+      look.pitch *= k;
+    }
+    look.yaw = THREE.MathUtils.clamp(look.yaw, -2.2, 2.2);
+    glance.setFromEuler(glanceEuler.set(look.pitch - RIDING_LOOK_DOWN, look.yaw, 0));
+    camera.quaternion.copy(eyeQuat).multiply(turnAround).multiply(glance);
+  } else {
+    camera.rotation.set(look.pitch, look.yaw, 0, 'YXZ');
+  }
+}
+
+// A small hint about the view keys
+const viewHint = document.createElement('div');
+Object.assign(viewHint.style, {
+  position: 'fixed', top: '12px', left: '12px', padding: '6px 10px', borderRadius: '6px',
+  background: 'rgba(0,0,0,0.4)', color: '#fff', font: '12px system-ui, sans-serif', pointerEvents: 'none',
+});
+document.body.appendChild(viewHint);
+function updateViewHint() {
+  const locked = document.pointerLockElement === renderer.domElement;
+  viewHint.textContent = !firstPerson ? 'V – first person'
+    : locked ? 'V – third person · Esc – free mouse' : 'V – third person · click to look around';
+}
 
 // The sun's shadow area follows the player so shadows work anywhere on the map
 const SUN_OFFSET = new THREE.Vector3(30, 50, 20);
@@ -52,13 +146,29 @@ renderer.setAnimationLoop(() => {
 
   player.getFocus(before);
   player.update(dt);
+  player.getFocus(focus);
 
-  // Move the camera along with the player (or moped) so it keeps following
-  delta.subVectors(player.getFocus(focus), before);
-  camera.position.add(delta);
-  controls.target.add(delta);
+  // Getting on/off the bike changes what the first-person look angles mean
+  if (player.mode !== lastMode) {
+    if (firstPerson) resetLook();
+    lastMode = player.mode;
+  }
+
+  const orbit = !firstPerson || player.mode === 'crashed';
+  if (orbit) {
+    if (!usingOrbit) placeOrbitCamera();
+    // Move the camera along with the player (or bike) so it keeps following
+    delta.subVectors(focus, before);
+    camera.position.add(delta);
+    controls.target.add(delta);
+  }
+  controls.enabled = orbit;
+  usingOrbit = orbit;
+  player.setFirstPerson(firstPerson && !orbit);
+  if (orbit) controls.update(dt);
+  else updateFirstPerson(dt);
+
   updateSun();
-
-  controls.update(dt);
+  updateViewHint();
   renderer.render(scene, camera);
 });

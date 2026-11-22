@@ -42,6 +42,13 @@ export function createPerson({
   part(new THREE.BoxGeometry(0.05, 0.05, 0.02), eyeMat, head, -0.07, 0.26, 0.15);
   part(new THREE.BoxGeometry(0.05, 0.05, 0.02), eyeMat, head, 0.07, 0.26, 0.15);
 
+  // Where a first-person camera goes (between the eyes, looking along +z)
+  const eye = new THREE.Object3D();
+  eye.position.set(0, 0.26, 0.12);
+  head.add(eye);
+  person.userData.head = head;
+  person.userData.eye = eye;
+
   // Limbs: the pivot sits at the joint, the mesh hangs below it
   const limb = (x, y, w, h, material, endMat, endH) => {
     const pivot = new THREE.Group();

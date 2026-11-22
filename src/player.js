@@ -32,6 +32,7 @@ export function createPlayer(scene, camera, world) {
   bike.placeAt(33, -8.6, Math.PI / 2);
 
   let mode = 'walking'; // 'walking' | 'riding' | 'crashed'
+  let firstPerson = false;
   const ragdoll = { velocity: new THREE.Vector3(), spin: 0 };
 
   const keys = new Set();
@@ -128,12 +129,15 @@ export function createPlayer(scene, camera, world) {
       person.position.x = THREE.MathUtils.clamp(person.position.x, -limit, limit);
       person.position.z = THREE.MathUtils.clamp(person.position.z, -limit, limit);
 
-      // Turn smoothly to face the walking direction
+      // Turn smoothly to face the walking direction (first person: see below)
       const targetYaw = Math.atan2(move.x, move.z);
       let diff = targetYaw - person.rotation.y;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       person.rotation.y += diff * (1 - Math.exp(-dt * TURN_RATE));
     }
+
+    // In first person the body faces where you look, so the camera in its head points the same way
+    if (firstPerson) person.rotation.y = Math.atan2(forward.x, forward.z);
 
     person.position.y = world.heightAt(person.position.x, person.position.z);
     person.userData.animate(dt, speed);
@@ -210,7 +214,22 @@ export function createPlayer(scene, camera, world) {
     return (mode === 'walking' ? person : bike.object).getWorldPosition(target);
   }
 
-  return { update, getFocus };
+  // First person: hide the head so it doesn't block the view
+  function setFirstPerson(on) {
+    firstPerson = on;
+    person.userData.head.visible = !on;
+  }
+
+  // World position and orientation of the eyes
+  function getEye(position, quaternion) {
+    person.userData.eye.getWorldPosition(position);
+    person.userData.eye.getWorldQuaternion(quaternion);
+  }
+
+  return {
+    update, getFocus, setFirstPerson, getEye,
+    get mode() { return mode; },
+  };
 }
 
 // On-screen text: speed and controls while riding, prompts and crash messages
