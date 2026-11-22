@@ -4,11 +4,13 @@ import { WORLD_SIZE } from './world.js';
 
 const WALK_SPEED = 4; // m/s
 const RUN_SPEED = 8; // m/s, hold Shift
-const TURN_RATE = 12;
+const BACKWARD_FACTOR = 0.5; // walking backward is slower
+const TURN_SPEED = 2.5; // rad/s
 
 // The player: a person you walk around with WASD / arrow keys.
-// Movement is relative to where the camera is looking.
-export function createPlayer(scene, camera) {
+// W/S walk forward/backward in the direction the person faces, A/D turn.
+// The camera does not affect movement, so you can look around freely.
+export function createPlayer(scene) {
   const person = createPerson();
   scene.add(person);
   person.position.set(0, 0, 4);
@@ -19,36 +21,27 @@ export function createPlayer(scene, camera) {
   addEventListener('blur', () => keys.clear());
 
   const forward = new THREE.Vector3();
-  const right = new THREE.Vector3();
-  const move = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 1, 0);
 
   function update(dt) {
-    const x = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-    const z = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+    const turn = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
+    const walk = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
 
-    camera.getWorldDirection(forward);
-    forward.y = 0;
-    forward.normalize();
-    right.crossVectors(forward, up);
+    person.rotation.y += turn * TURN_SPEED * dt;
 
-    move.set(0, 0, 0).addScaledVector(forward, z).addScaledVector(right, x);
     let speed = 0;
-    if (move.lengthSq() > 0) {
-      move.normalize();
+    if (walk !== 0) {
       speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? RUN_SPEED : WALK_SPEED;
-      person.position.addScaledVector(move, speed * dt);
+      if (walk < 0) speed *= BACKWARD_FACTOR;
+      // The person's front is +z, rotated by their yaw
+      forward.set(Math.sin(person.rotation.y), 0, Math.cos(person.rotation.y));
+      person.position.addScaledVector(forward, walk * speed * dt);
 
       // Stay inside the world
       const limit = WORLD_SIZE / 2 - 1;
       person.position.x = THREE.MathUtils.clamp(person.position.x, -limit, limit);
       person.position.z = THREE.MathUtils.clamp(person.position.z, -limit, limit);
-
-      // Turn smoothly to face the walking direction
-      const targetYaw = Math.atan2(move.x, move.z);
-      let diff = targetYaw - person.rotation.y;
-      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      person.rotation.y += diff * (1 - Math.exp(-dt * TURN_RATE));
+    } else if (turn !== 0) {
+      speed = 1.5; // shuffle feet when turning in place
     }
 
     person.userData.animate(dt, speed);
