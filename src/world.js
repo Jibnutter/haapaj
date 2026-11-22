@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createRoads } from './roads.js';
 
 export const WORLD_SIZE = 200;
 
@@ -30,12 +31,14 @@ export function createWorld(scene) {
   ground.name = 'ground';
   scene.add(ground);
 
+  createRoads(scene);
+
   // Reference cube so you can judge scale and see shadows (1 unit = 1 meter)
   const cube = new THREE.Mesh(
     new THREE.BoxGeometry(1, 1, 1),
     new THREE.MeshStandardMaterial({ color: 0xe07a3f })
   );
-  cube.position.set(-3, 0.5, 0);
+  cube.position.set(-7, 0.5, -7);
   cube.castShadow = true;
   scene.add(cube);
 
