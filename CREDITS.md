@@ -6,3 +6,7 @@
   from [Sketchfab](https://sketchfab.com/3d-models/mopo-aaac17a6a6924f39b4be8c4d308aeb56),
   licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
   Used unmodified; parts are regrouped at runtime so the wheels spin and the front end steers.
+- **Exhaust** (`public/models/exhaust.glb`): "krm90/100 exhaust" by [veeti22](https://sketchfab.com/veeti22),
+  from [Sketchfab](https://sketchfab.com/3d-models/krm90100-exhaust-b1cc7bf338a34ee498f2eed90358ca3e),
+  licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
+  Modified: mesh simplified from 627k to 46k triangles, rotated and centered for the game.

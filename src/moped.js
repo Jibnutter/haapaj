@@ -4,6 +4,10 @@ import { WORLD_SIZE } from './config.js';
 import { pushOut } from './collision.js';
 
 const MODEL_URL = '/models/mopo.glb'; // "mopo" by constantin.parvu, CC-BY-4.0 (see CREDITS.md)
+// "krm90/100 exhaust" by veeti22, CC-BY-4.0 (see CREDITS.md). Simplified copy: centered,
+// header end pointing forward (+z), real size in meters.
+const EXHAUST_URL = '/models/exhaust.glb';
+const EXHAUST_POSITION = new THREE.Vector3(-0.12, 0.45, -0.04); // on the right side, under the frame
 const WHEEL_RADIUS = 0.3; // m, the model is scaled so its wheels get this size
 
 // Facts about the model file (in its own units; it is already +y up and +z forward)
@@ -140,6 +144,19 @@ export function createMoped(world) {
     move(MODEL.frontWheel, frontSpin);
     move(MODEL.rearWheel, rearSpin);
   }, undefined, (err) => console.error('Could not load moped model', err));
+
+  // Expansion chamber exhaust
+  new GLTFLoader().load(EXHAUST_URL, (gltf) => {
+    const pipe = gltf.scene;
+    pipe.position.copy(EXHAUST_POSITION);
+    pipe.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+    body.add(pipe);
+  }, undefined, (err) => console.error('Could not load exhaust model', err));
 
   // ---- State --------------------------------------------------------------------
   // The centre of mass (x, y, z) moves; the bike pitches around it.
