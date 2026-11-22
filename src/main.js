@@ -27,7 +27,8 @@ controls.enablePan = false;
 controls.minDistance = 3;
 controls.maxDistance = 30;
 controls.maxPolarAngle = Math.PI / 2 - 0.05; // don't go below the ground
-controls.target.copy(player.object.position).setY(CAMERA_TARGET_HEIGHT);
+const focus = player.getFocus(new THREE.Vector3());
+controls.target.copy(focus).setY(CAMERA_TARGET_HEIGHT);
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -42,11 +43,11 @@ const delta = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
 
-  before.copy(player.object.position);
+  player.getFocus(before);
   player.update(dt);
 
-  // Move the camera along with the player so it keeps following
-  delta.subVectors(player.object.position, before);
+  // Move the camera along with the player (or moped) so it keeps following
+  delta.subVectors(player.getFocus(focus), before);
   camera.position.add(delta);
   controls.target.add(delta);
 

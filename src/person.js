@@ -61,12 +61,22 @@ export function createPerson({
   let phase = 0;
 
   // speed: current ground speed in m/s. Swings limbs while walking, eases back when standing.
-  person.userData.animate = (dt, speed) => {
+  // sitting: legs forward and arms reaching for handlebars (riding the moped).
+  person.userData.animate = (dt, speed, sitting = false) => {
+    const k = 1 - Math.exp(-dt * 12);
+    const lerp = (obj, value) => (obj.rotation.x += (value - obj.rotation.x) * k);
+
+    if (sitting) {
+      lerp(leftLeg, -1.05);
+      lerp(rightLeg, -1.05);
+      lerp(leftArm, -1.0);
+      lerp(rightArm, -1.0);
+      return;
+    }
+
     const moving = speed > 0.01;
     if (moving) phase += dt * speed * 2.2;
     const target = moving ? Math.sin(phase) * Math.min(speed / 4, 1) * 0.8 : 0;
-    const k = 1 - Math.exp(-dt * 12);
-    const lerp = (obj, value) => (obj.rotation.x += (value - obj.rotation.x) * k);
     lerp(leftLeg, target);
     lerp(rightLeg, -target);
     lerp(leftArm, -target);
