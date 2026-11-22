@@ -3,6 +3,7 @@ import { createPerson } from './person.js';
 import { createMoped } from './moped.js';
 import { WORLD_SIZE } from './config.js';
 import { pushOut } from './collision.js';
+import { createEngineSound } from './engine-sound.js';
 
 const WALK_SPEED = 4; // m/s
 const RUN_SPEED = 8; // m/s, hold Shift
@@ -44,6 +45,8 @@ export function createPlayer(scene, camera, world) {
   addEventListener('blur', () => keys.clear());
 
   const hud = createHud();
+  const sound = createEngineSound();
+  const cameraPos = new THREE.Vector3();
 
   const pressed = (...codes) => codes.some((c) => keys.has(c));
   const forward = new THREE.Vector3();
@@ -176,8 +179,9 @@ export function createPlayer(scene, camera, world) {
   }
 
   function update(dt) {
+    let input = null;
     if (mode === 'riding') {
-      const input = bikeInput();
+      input = bikeInput();
       bike.update(dt, input);
       if (bike.state.crashed) ejectRider();
       else updateRider(dt, input.lean);
@@ -189,7 +193,16 @@ export function createPlayer(scene, camera, world) {
       bike.update(dt); // lets it roll to a stop if you jump off
       updateWalking(dt);
     }
-    hud.show(mode, bike.state, nearBike());
+    // The engine runs while you're on the bike
+    camera.getWorldPosition(cameraPos);
+    sound.update(dt, {
+      speed: bike.state.speed,
+      throttle: input ? input.throttle : 0,
+      rearGrounded: bike.state.grounded[1],
+      running: mode === 'riding',
+    }, cameraPos.distanceTo(bike.object.position));
+
+    hud.show(mode, bike.state, nearBike(), sound.engine);
   }
 
   // World position the camera should follow
@@ -215,12 +228,13 @@ function createHud() {
   document.body.appendChild(box);
 
   return {
-    show(mode, state, nearBike) {
+    show(mode, state, nearBike, engine) {
       let text = '';
       let helpText = '';
       if (mode === 'riding') {
         const kmh = Math.round(Math.abs(state.speed) * 3.6);
-        text = `${kmh} km/h${state.airborne ? ' · AIR' : ''}`;
+        const gear = Math.abs(state.speed) < 1 ? 'N' : engine.gear;
+        text = `${kmh} km/h · gear ${gear} · ${Math.round(engine.rpm / 100) * 100} rpm${state.airborne ? ' · AIR' : ''}`;
         helpText = 'W gas · S brake · A/D steer · ↑/↓ lean · R reset'
           + (Math.abs(state.speed) < 1.5 ? ' · E get off' : '');
       } else if (mode === 'crashed') {
