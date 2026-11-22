@@ -1,27 +1,27 @@
 import * as THREE from 'three';
-import { WORLD_SIZE, ROAD_WIDTH, SIDEWALK_WIDTH } from './config.js';
+import { WORLD_SIZE, STREETS, PAVED_HALF_WIDTH } from './config.js';
 import { createRoads, pavingMaterial } from './roads.js';
 import { flatRect } from './surfaces.js';
 import { createBuilding, createBikeShop } from './buildings.js';
 import { createJumps, heightAt, JUMPS_AREA } from './jumps.js';
+import { createTown } from './town.js';
 
 export { WORLD_SIZE };
 
-// Map layout (north is -z, east is +x; seen from the start the camera looks north):
+// Map layout (north is -z, east is +x; seen from the start the camera looks north).
+// The center of town is hand-made, around the crossroads at (0, 0):
 //
 //   [ square building ] | [      BIKE SHOP      ]
 //   --------------------+-----------------------   east-west road
 //   [ crooked building] | [ dirt jumps          ]
 //                       north-south road
 //
+// Around it is a grid of streets every 100 m with generated blocks and parks (town.js).
+//
 // Returns what the player and moped need to know about the world.
 export function createWorld(scene) {
-  // Sky + fog
-  const skyColor = new THREE.Color(0x87ceeb);
-  scene.background = skyColor;
-  scene.fog = new THREE.Fog(skyColor, 70, 200);
-
-  // Lights. The sun's shadow area follows the player (see main.js).
+  // Lights. Their colors, strength and direction are driven by the day/night cycle
+  // (daynight.js), and the sun's shadow area follows the player.
   const hemi = new THREE.HemisphereLight(0xbfe3ff, 0x4a6b3a, 0.8);
   scene.add(hemi);
 
@@ -31,6 +31,7 @@ export function createWorld(scene) {
   const s = 45;
   Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 200 });
   sun.shadow.bias = -0.0005;
+  sun.position.set(30, 50, 20);
   scene.add(sun);
   scene.add(sun.target);
 
@@ -51,7 +52,7 @@ export function createWorld(scene) {
   scene.add(flatRect(13, -11, 49, -6, 0.04, pavingMaterial()));
 
   // Buildings (each one also becomes a solid collider)
-  const colliders = [
+  const special = [
     // North-west: square building with its door facing the crossing
     createBuilding(scene, { x: -23, z: -23, width: 22, depth: 22, height: 10.5, wall: '#d9c9a3', front: 'south' }),
     // North-east: the bike shop along the road
@@ -63,7 +64,11 @@ export function createWorld(scene) {
     }),
   ].map((b) => b.collider);
 
-  return { sun, colliders, heightAt, surfaceAt };
+  // The rest of the town: generated blocks, parks and streetlights
+  const town = createTown(scene);
+  const colliders = [...special, ...town.colliders];
+
+  return { sun, hemi, colliders, heightAt, surfaceAt, town };
 }
 
 // Tyre grip (friction coefficient) and rolling resistance of the ground at a point
@@ -75,8 +80,7 @@ const SURFACES = {
 export function surfaceAt(x, z) {
   const a = JUMPS_AREA;
   if (x >= a.x0 && x <= a.x1 && z >= a.z0 && z <= a.z1) return SURFACES.dirt;
-  const paved = ROAD_WIDTH / 2 + SIDEWALK_WIDTH;
-  if (Math.abs(x) < paved || Math.abs(z) < paved) return SURFACES.asphalt;
+  if (STREETS.some((c) => Math.abs(x - c) < PAVED_HALF_WIDTH || Math.abs(z - c) < PAVED_HALF_WIDTH)) return SURFACES.asphalt;
   if (x > 13 && x < 49 && z > -11 && z < -6) return SURFACES.asphalt; // bike shop forecourt
   return SURFACES.grass;
 }

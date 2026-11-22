@@ -7,10 +7,13 @@
 export function pushOut(pos, radius, colliders) {
   let hit = false;
   for (const c of colliders) {
-    const cos = Math.cos(c.rot);
-    const sin = Math.sin(c.rot);
     const dx = pos.x - c.x;
     const dz = pos.z - c.z;
+    // Quick reject: too far away to touch even the box's corners
+    const reach = c.hw + c.hd + radius;
+    if (dx * dx + dz * dz > reach * reach) continue;
+    const cos = Math.cos(c.rot);
+    const sin = Math.sin(c.rot);
     // World -> box local
     const lx = dx * cos - dz * sin;
     const lz = dx * sin + dz * cos;

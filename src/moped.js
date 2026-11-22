@@ -95,6 +95,18 @@ export function createMoped(world) {
   rearSpin.position.set(0, WHEEL_RADIUS, -WHEELBASE / 2);
   body.add(rearSpin);
 
+  // Headlight: turns with the handlebars, switched on at night (see setNight)
+  const headlight = new THREE.SpotLight(0xfff2d6, 0, 70, 0.5, 0.45, 1.4);
+  headlight.position.set(0, 0.72, 0.05);
+  // Aim about 1 m down at 10 m ahead (the steering frame is tilted back with the fork)
+  headlight.target.position.set(0, -3.4, 10);
+  headlight.visible = false;
+  steer.add(headlight, headlight.target);
+  const lampGlow = new THREE.Mesh(new THREE.CircleGeometry(0.06, 12),
+    new THREE.MeshBasicMaterial({ color: 0xfff2d6, transparent: true, opacity: 0 }));
+  lampGlow.position.set(0, 0.72, 0.1);
+  steer.add(lampGlow);
+
   // Where the rider sits (the person's feet origin), and how they sit
   const seat = new THREE.Object3D();
   seat.position.set(0, 0.06, -0.22);
@@ -381,10 +393,17 @@ export function createMoped(world) {
     rearSpin.rotation.x += roll;
   }
 
+  // night: 0 (day) .. 1 (night); the headlight comes on as it gets dark
+  function setNight(night) {
+    headlight.intensity = night * 120;
+    headlight.visible = night > 0.02; // a light costs shading time even at zero brightness
+    lampGlow.material.opacity = Math.min(1, night * 1.5);
+  }
+
   placeAt(0, 0, 0);
 
   return {
-    object: moped, seat, riderPose, state, update, placeAt,
+    object: moped, seat, riderPose, state, update, placeAt, setNight,
     get velocity() {
       const { fx, fz } = heading();
       return new THREE.Vector3(fx * state.speed, state.vy, fz * state.speed);

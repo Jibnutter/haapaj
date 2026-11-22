@@ -228,6 +228,7 @@ export function createPlayer(scene, camera, world) {
 
   return {
     update, getFocus, setFirstPerson, getEye,
+    setNight: (night) => bike.setNight(mode === 'riding' ? night : 0), // headlight only while riding
     get mode() { return mode; },
   };
 }

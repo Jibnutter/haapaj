@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createWorld } from './world.js';
 import { createPlayer } from './player.js';
+import { createDayNight } from './daynight.js';
 
 // Renderer
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -13,9 +14,10 @@ document.body.appendChild(renderer.domElement);
 
 // Scene + camera
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.05, 1000);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.05, 2000);
 const world = createWorld(scene);
 const player = createPlayer(scene, camera, world);
+const dayNight = createDayNight(scene, world);
 
 // Third-person camera: orbit around the player with the mouse
 const CAMERA_TARGET_HEIGHT = 1.4;
@@ -119,17 +121,25 @@ Object.assign(viewHint.style, {
 document.body.appendChild(viewHint);
 function updateViewHint() {
   const locked = document.pointerLockElement === renderer.domElement;
-  viewHint.textContent = !firstPerson ? 'V – first person'
-    : locked ? 'V – third person · Esc – free mouse' : 'V – third person · click to look around';
+  viewHint.textContent = (!firstPerson ? 'V – first person'
+    : locked ? 'V – third person · Esc – free mouse' : 'V – third person · click to look around')
+    + ' · hold T – fast-forward time';
 }
 
-// The sun's shadow area follows the player so shadows work anywhere on the map
-const SUN_OFFSET = new THREE.Vector3(30, 50, 20);
-function updateSun() {
-  world.sun.target.position.copy(focus);
-  world.sun.position.copy(focus).add(SUN_OFFSET);
+// Clock in the top-right corner
+const clockBox = document.createElement('div');
+Object.assign(clockBox.style, {
+  position: 'fixed', top: '12px', right: '12px', padding: '6px 10px', borderRadius: '6px',
+  background: 'rgba(0,0,0,0.4)', color: '#fff', font: '14px system-ui, sans-serif', pointerEvents: 'none',
+  fontVariantNumeric: 'tabular-nums',
+});
+document.body.appendChild(clockBox);
+function updateClock() {
+  const { hour, day, fast } = dayNight.state;
+  const h = Math.floor(hour);
+  const m = Math.floor((hour - h) * 60);
+  clockBox.textContent = `Day ${day} · ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}${fast ? ' ⏩' : ''}`;
 }
-updateSun();
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -168,7 +178,13 @@ renderer.setAnimationLoop(() => {
   if (orbit) controls.update(dt);
   else updateFirstPerson(dt);
 
-  updateSun();
+  // Day and night: sky, sun/moon, and everything that lights up in the dark
+  const night = dayNight.update(dt, focus, camera.position);
+  world.town.setNight(night);
+  world.town.updateLights(dt, focus);
+  player.setNight(night);
+
   updateViewHint();
+  updateClock();
   renderer.render(scene, camera);
 });

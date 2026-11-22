@@ -32,22 +32,26 @@ export function groundMaterial(map, layer = 1, extra = {}) {
   });
 }
 
-// A flat rectangle on the ground from (x0, z0) to (x1, z1).
+// Geometry for a flat rectangle on the ground from (x0, z0) to (x1, z1), already in place.
 // UVs are in world meters divided by tileSize, so textures line up and never stretch.
-export function flatRect(x0, z0, x1, z1, y, material, tileSize = 2) {
+// Lots of these can be merged into one mesh (see BufferGeometryUtils.mergeGeometries).
+export function flatRectGeometry(x0, z0, x1, z1, y, tileSize = 2) {
   const w = Math.abs(x1 - x0);
   const d = Math.abs(z1 - z0);
   const geometry = new THREE.PlaneGeometry(w, d);
   geometry.rotateX(-Math.PI / 2);
-  const pos = geometry.attributes.position;
-  const uv = geometry.attributes.uv;
   const cx = (x0 + x1) / 2;
   const cz = (z0 + z1) / 2;
-  for (let i = 0; i < pos.count; i++) {
-    uv.setXY(i, (pos.getX(i) + cx) / tileSize, -(pos.getZ(i) + cz) / tileSize);
-  }
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.set(cx, y, cz);
+  geometry.translate(cx, y, cz);
+  const pos = geometry.attributes.position;
+  const uv = geometry.attributes.uv;
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / tileSize, -pos.getZ(i) / tileSize);
+  return geometry;
+}
+
+// A flat rectangle on the ground as its own mesh
+export function flatRect(x0, z0, x1, z1, y, material, tileSize = 2) {
+  const mesh = new THREE.Mesh(flatRectGeometry(x0, z0, x1, z1, y, tileSize), material);
   mesh.receiveShadow = true;
   return mesh;
 }
