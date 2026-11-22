@@ -112,7 +112,7 @@ export function createPlayer(scene, camera) {
       const throttle = (pressed('KeyW', 'ArrowUp') ? 1 : 0) - (pressed('KeyS', 'ArrowDown') ? 1 : 0);
       const steer = (pressed('KeyA', 'ArrowLeft') ? 1 : 0) - (pressed('KeyD', 'ArrowRight') ? 1 : 0);
       moped.update(dt, throttle, steer);
-      person.userData.animate(dt, 0, true);
+      person.userData.animate(dt, 0, moped.riderPose);
       const kmh = Math.round(Math.abs(moped.state.speed) * 3.6);
       setHint(Math.abs(moped.state.speed) > 1.5 ? `${kmh} km/h` : `${kmh} km/h · E – get off`);
     } else {
