@@ -35,7 +35,7 @@ export function createWorld(scene) {
     new THREE.BoxGeometry(1, 1, 1),
     new THREE.MeshStandardMaterial({ color: 0xe07a3f })
   );
-  cube.position.y = 0.5;
+  cube.position.set(-3, 0.5, 0);
   cube.castShadow = true;
   scene.add(cube);
 
