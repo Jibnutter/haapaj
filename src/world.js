@@ -1,27 +1,40 @@
 import * as THREE from 'three';
-import { createRoads } from './roads.js';
+import { WORLD_SIZE } from './config.js';
+import { createRoads, pavingMaterial } from './roads.js';
+import { flatRect } from './surfaces.js';
+import { createBuilding, createBikeShop } from './buildings.js';
+import { createJumps, heightAt } from './jumps.js';
 
-export const WORLD_SIZE = 200;
+export { WORLD_SIZE };
 
+// Map layout (north is -z, east is +x; seen from the start the camera looks north):
+//
+//   [ square building ] | [      BIKE SHOP      ]
+//   --------------------+-----------------------   east-west road
+//   [ crooked building] | [ dirt jumps          ]
+//                       north-south road
+//
+// Returns what the player and moped need to know about the world.
 export function createWorld(scene) {
   // Sky + fog
   const skyColor = new THREE.Color(0x87ceeb);
   scene.background = skyColor;
-  scene.fog = new THREE.Fog(skyColor, 60, 180);
+  scene.fog = new THREE.Fog(skyColor, 70, 200);
 
-  // Lights
+  // Lights. The sun's shadow area follows the player (see main.js).
   const hemi = new THREE.HemisphereLight(0xbfe3ff, 0x4a6b3a, 0.8);
   scene.add(hemi);
 
   const sun = new THREE.DirectionalLight(0xffffff, 2);
-  sun.position.set(30, 50, 20);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  const s = 50;
-  Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 150 });
+  const s = 45;
+  Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 200 });
+  sun.shadow.bias = -0.0005;
   scene.add(sun);
+  scene.add(sun.target);
 
-  // Ground
+  // Grass ground
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE),
     new THREE.MeshStandardMaterial({ map: createGrassTexture(), roughness: 1 })
@@ -32,17 +45,25 @@ export function createWorld(scene) {
   scene.add(ground);
 
   createRoads(scene);
+  createJumps(scene);
 
-  // Reference cube so you can judge scale and see shadows (1 unit = 1 meter)
-  const cube = new THREE.Mesh(
-    new THREE.BoxGeometry(1, 1, 1),
-    new THREE.MeshStandardMaterial({ color: 0xe07a3f })
-  );
-  cube.position.set(-7, 0.5, -7);
-  cube.castShadow = true;
-  scene.add(cube);
+  // Paved forecourt between the road and the bike shop
+  scene.add(flatRect(13, -11, 49, -6, 0.04, pavingMaterial()));
 
-  return { ground, sun };
+  // Buildings (each one also becomes a solid collider)
+  const colliders = [
+    // North-west: square building with its door facing the crossing
+    createBuilding(scene, { x: -23, z: -23, width: 22, depth: 22, height: 10.5, wall: '#d9c9a3', front: 'south' }),
+    // North-east: the bike shop along the road
+    createBikeShop(scene, { x: 31, z: -18, width: 36, depth: 14, height: 6 }),
+    // South-west: slightly crooked building, like in the sketch
+    createBuilding(scene, {
+      x: -24, z: 24, width: 22, depth: 19, height: 14, rot: 0.1,
+      wall: '#b9c6cf', trim: '#4a5560', glass: '#2b3f52', front: 'north',
+    }),
+  ].map((b) => b.collider);
+
+  return { sun, colliders, heightAt };
 }
 
 // Procedural checkered grass texture, no image assets needed

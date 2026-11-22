@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { WORLD_SIZE } from './world.js';
+import { WORLD_SIZE } from './config.js';
+import { pushOut } from './collision.js';
 
 const MODEL_URL = '/models/mopo.glb'; // "mopo" by constantin.parvu, CC-BY-4.0 (see CREDITS.md)
 
@@ -11,6 +12,9 @@ const BRAKE = 12;
 const DRAG = 1.5;
 const MAX_STEER = 0.5; // rad
 const WHEEL_RADIUS = 0.3; // m, the model is scaled so its wheels get this size
+const GRAVITY = 20; // m/s², a bit stronger than real gravity so jumps feel snappy
+const MAX_LAUNCH = 9; // m/s, cap on upward speed from ramps
+const BODY_RADIUS = 0.45; // m, two circles of this size (front and back half) for collisions
 
 // Facts about the model file (in its own units; it is already +y up and +z forward)
 const MODEL = {
@@ -28,12 +32,13 @@ const SCALE = WHEEL_RADIUS / MODEL.wheelRadius;
 const WHEELBASE = (MODEL.frontWheelZ - MODEL.rearWheelZ) * SCALE;
 
 // The moped. Origin is on the ground, midway between the wheels; front is +z.
-//   moped           – position and heading (yaw)
-//     body          – leans into turns; rider sits here
+//   moped           – position, height and heading (yaw)
+//     body          – pitches with the ground and leans into turns; rider sits here
 //       steerAxis   – tilted like the fork
 //         steer     – front end that turns with the handlebars
 // The 3D model loads in the background; driving works before it has loaded.
-export function createMoped() {
+// world: { heightAt(x, z), colliders } from createWorld.
+export function createMoped(world) {
   const moped = new THREE.Group();
   moped.name = 'moped';
 
@@ -89,13 +94,18 @@ export function createMoped() {
     move(MODEL.rearWheel, rearSpin);
   }, undefined, (err) => console.error('Could not load moped model', err));
 
-  const state = { speed: 0, steer: 0 };
+  const state = { speed: 0, steer: 0, vy: 0, grounded: true, pitch: 0, lastGround: 0 };
   const limit = WORLD_SIZE / 2 - 1.5;
+  const probe = new THREE.Vector3();
 
   // throttle: -1..1 (W/S), steerInput: -1..1 (A = +1 left, D = -1 right)
   function update(dt, throttle = 0, steerInput = 0) {
-    // Speed
-    if (throttle > 0) {
+    const pos = moped.position;
+
+    // Speed (no gas or brakes in the air)
+    if (!state.grounded) {
+      // keep flying
+    } else if (throttle > 0) {
       state.speed += (state.speed < 0 ? BRAKE : ACCEL) * dt;
     } else if (throttle < 0) {
       state.speed -= (state.speed > 0 ? BRAKE : ACCEL * 0.5) * dt;
@@ -111,21 +121,59 @@ export function createMoped() {
     state.steer += (steerInput * maxSteer - state.steer) * k;
     steer.rotation.y = state.steer;
 
-    // Bicycle model: turning rate depends on speed and steering angle
-    moped.rotation.y += (state.speed * Math.tan(state.steer)) / WHEELBASE * dt;
-    moped.position.x += Math.sin(moped.rotation.y) * state.speed * dt;
-    moped.position.z += Math.cos(moped.rotation.y) * state.speed * dt;
+    // Bicycle model: turning rate depends on speed and steering angle (only with wheels on the ground)
+    if (state.grounded) moped.rotation.y += (state.speed * Math.tan(state.steer)) / WHEELBASE * dt;
+    const fx = Math.sin(moped.rotation.y);
+    const fz = Math.cos(moped.rotation.y);
+    pos.x += fx * state.speed * dt;
+    pos.z += fz * state.speed * dt;
+
+    // Bump into buildings: check a circle over the front half and one over the back half
+    for (const offset of [WHEELBASE / 4, -WHEELBASE / 4]) {
+      probe.set(pos.x + fx * offset, 0, pos.z + fz * offset);
+      if (pushOut(probe, BODY_RADIUS, world.colliders)) {
+        pos.x = probe.x - fx * offset;
+        pos.z = probe.z - fz * offset;
+        if (Math.sign(state.speed) === Math.sign(offset)) state.speed *= -0.2; // small bounce back
+      }
+    }
 
     // Stop at the edge of the world
-    const cx = THREE.MathUtils.clamp(moped.position.x, -limit, limit);
-    const cz = THREE.MathUtils.clamp(moped.position.z, -limit, limit);
-    if (cx !== moped.position.x || cz !== moped.position.z) state.speed = 0;
-    moped.position.x = cx;
-    moped.position.z = cz;
+    const cx = THREE.MathUtils.clamp(pos.x, -limit, limit);
+    const cz = THREE.MathUtils.clamp(pos.z, -limit, limit);
+    if (cx !== pos.x || cz !== pos.z) state.speed = 0;
+    pos.x = cx;
+    pos.z = cz;
 
-    // Lean into turns
+    // Height: follow the ground, or fly when the ground drops away faster than gravity pulls
+    const half = WHEELBASE / 2;
+    const hFront = world.heightAt(pos.x + fx * half, pos.z + fz * half);
+    const hRear = world.heightAt(pos.x - fx * half, pos.z - fz * half);
+    const ground = (hFront + hRear) / 2;
+    const groundVy = dt > 0 ? (ground - state.lastGround) / dt : 0;
+    state.lastGround = ground;
+
+    state.vy -= GRAVITY * dt;
+    pos.y += state.vy * dt;
+    let targetPitch;
+    if (pos.y <= ground) {
+      // On the ground: ride along the slope. Going up a ramp gives upward speed,
+      // which carries the moped into the air off the lip.
+      state.vy = state.grounded ? Math.min(groundVy, MAX_LAUNCH) : Math.min(groundVy, 0);
+      pos.y = ground;
+      state.grounded = true;
+      targetPitch = Math.atan2(hFront - hRear, WHEELBASE);
+    } else {
+      state.grounded = false;
+      // In the air the nose follows the flight path
+      targetPitch = Math.atan2(state.vy, Math.max(Math.abs(state.speed), 2)) * 0.8;
+    }
+    state.pitch += (targetPitch - state.pitch) * (1 - Math.exp(-dt * (state.grounded ? 20 : 4)));
+
+    // Pitch with the ground and lean into turns
     const lean = -state.steer * Math.min(Math.abs(state.speed) / MAX_SPEED, 1) * 1.1 * Math.sign(state.speed || 1);
     body.rotation.z += (lean - body.rotation.z) * k;
+    body.rotation.x = -state.pitch;
 
     // Roll the wheels
     const roll = (state.speed / WHEEL_RADIUS) * dt;

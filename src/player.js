@@ -1,25 +1,30 @@
 import * as THREE from 'three';
 import { createPerson } from './person.js';
 import { createMoped } from './moped.js';
-import { WORLD_SIZE } from './world.js';
+import { WORLD_SIZE } from './config.js';
+import { pushOut } from './collision.js';
 
 const WALK_SPEED = 4; // m/s
 const RUN_SPEED = 8; // m/s, hold Shift
 const TURN_RATE = 12; // how quickly the person turns to face the walking direction
 const UP = new THREE.Vector3(0, 1, 0);
 const MOUNT_DISTANCE = 2.2; // how close you must be to get on the moped
+const PERSON_RADIUS = 0.35; // m, for bumping into buildings
 
 // The player: a person you walk around with WASD / arrow keys.
 // WASD walks relative to the camera (W = away from the camera).
 // Press E next to the moped to ride it; E again to get off.
 // On the moped, W/S is throttle/brake and A/D steers.
-export function createPlayer(scene, camera) {
+// world: { heightAt(x, z), colliders } from createWorld.
+export function createPlayer(scene, camera, world) {
+  // Start outside the bike shop, with the moped parked next to you
   const person = createPerson();
+  person.position.set(28, 0, -7.5);
   scene.add(person);
 
-  const moped = createMoped();
-  moped.object.position.set(3, 0, 3);
-  moped.object.rotation.y = -Math.PI / 4;
+  const moped = createMoped(world);
+  moped.object.position.set(33, 0, -8.6);
+  moped.object.rotation.y = Math.PI / 2;
   scene.add(moped.object);
 
   let riding = false;
@@ -50,7 +55,9 @@ export function createPlayer(scene, camera) {
   const move = new THREE.Vector3();
 
   function nearMoped() {
-    return person.position.distanceTo(moped.object.position) < MOUNT_DISTANCE;
+    const dx = person.position.x - moped.object.position.x;
+    const dz = person.position.z - moped.object.position.z;
+    return Math.hypot(dx, dz) < MOUNT_DISTANCE;
   }
 
   function toggleRide() {
@@ -69,7 +76,8 @@ export function createPlayer(scene, camera) {
       const yaw = moped.object.rotation.y;
       side.set(Math.cos(yaw), 0, -Math.sin(yaw));
       person.position.copy(moped.object.position).addScaledVector(side, 0.9);
-      person.position.y = 0;
+      pushOut(person.position, PERSON_RADIUS, world.colliders);
+      person.position.y = world.heightAt(person.position.x, person.position.z);
       person.rotation.set(0, yaw, 0);
     }
   }
@@ -91,6 +99,7 @@ export function createPlayer(scene, camera) {
       move.normalize();
       speed = pressed('ShiftLeft', 'ShiftRight') ? RUN_SPEED : WALK_SPEED;
       person.position.addScaledVector(move, speed * dt);
+      pushOut(person.position, PERSON_RADIUS, world.colliders);
 
       // Stay inside the world
       const limit = WORLD_SIZE / 2 - 1;
@@ -104,6 +113,7 @@ export function createPlayer(scene, camera) {
       person.rotation.y += diff * (1 - Math.exp(-dt * TURN_RATE));
     }
 
+    person.position.y = world.heightAt(person.position.x, person.position.z);
     person.userData.animate(dt, speed);
   }
 

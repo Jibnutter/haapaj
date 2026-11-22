@@ -14,10 +14,8 @@ document.body.appendChild(renderer.domElement);
 // Scene + camera
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
-camera.position.set(0, 5, 12);
-
-createWorld(scene);
-const player = createPlayer(scene, camera);
+const world = createWorld(scene);
+const player = createPlayer(scene, camera, world);
 
 // Third-person camera: orbit around the player with the mouse
 const CAMERA_TARGET_HEIGHT = 1.4;
@@ -28,7 +26,16 @@ controls.minDistance = 3;
 controls.maxDistance = 30;
 controls.maxPolarAngle = Math.PI / 2 - 0.05; // don't go below the ground
 const focus = player.getFocus(new THREE.Vector3());
-controls.target.copy(focus).setY(CAMERA_TARGET_HEIGHT);
+controls.target.copy(focus).setY(focus.y + CAMERA_TARGET_HEIGHT);
+camera.position.copy(focus).add(new THREE.Vector3(1, 4, 14)); // start behind, looking north at the bike shop
+
+// The sun's shadow area follows the player so shadows work anywhere on the map
+const SUN_OFFSET = new THREE.Vector3(30, 50, 20);
+function updateSun() {
+  world.sun.target.position.copy(focus);
+  world.sun.position.copy(focus).add(SUN_OFFSET);
+}
+updateSun();
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -50,6 +57,7 @@ renderer.setAnimationLoop(() => {
   delta.subVectors(player.getFocus(focus), before);
   camera.position.add(delta);
   controls.target.add(delta);
+  updateSun();
 
   controls.update(dt);
   renderer.render(scene, camera);
