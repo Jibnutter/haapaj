@@ -15,3 +15,7 @@
   licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
   Used unmodified; at runtime the mesh is cut into its pieces so the wheels spin and the front end steers,
   and the material is made less metallic.
+- **Mattress** (`public/models/mattress.glb`): "Sleeping Bag Matress" by [JmPrsh153](https://sketchfab.com/JmPrsh153),
+  from [Sketchfab](https://sketchfab.com/3d-models/sleeping-bag-matress-717e9992868a4ecca4643fabaa54bd2f),
+  licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
+  Used unmodified; scaled and laid on the apartment floor at runtime.

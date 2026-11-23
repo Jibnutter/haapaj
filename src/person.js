@@ -15,7 +15,12 @@ import * as THREE from 'three';
 //                            world positions [left, right]. The torso leans forward until the
 //                            hands reach, then two-bone IK puts the hands exactly on the grips
 //                            and the feet on the pegs, every frame. lean: extra forward lean.
+//   pose { sit: h }        – sitting on a seat h m above the feet (thighs level, feet on
+//                            the floor, hands on the knees)
 //   pose { legs, arms, spread } – a fixed pose (the crash ragdoll)
+//
+// size scales the whole person (1 = 1.8 m tall). userData.seatDrop: how far to lower the
+// person on a bike seat so the hips stay where an unscaled rider's would.
 
 const UPPER_ARM = 0.29;
 const FOREARM = 0.27;
@@ -32,9 +37,12 @@ export function createPerson({
   skin = 0xf1c27d,
   hair = 0x3b2a1a,
   shoes = 0xf2f2f2,
+  size = 1.1,
 } = {}) {
   const person = new THREE.Group();
   person.name = 'person';
+  person.scale.setScalar(size);
+  person.userData.seatDrop = PELVIS_Y * (size - 1);
 
   const shirtMat = new THREE.MeshStandardMaterial({ color: shirt, map: fabricTexture(), roughness: 0.92 });
   const pantsMat = new THREE.MeshStandardMaterial({ color: pants, map: denimTexture(), roughness: 0.95 });
@@ -201,7 +209,7 @@ export function createPerson({
       fwd.setFromMatrixColumn(person.matrixWorld, 2).normalize();
 
       // Lean the torso forward just enough that both hands reach the grips comfortably
-      const armReach = (UPPER_ARM + FOREARM + HAND) * 0.93;
+      const armReach = (UPPER_ARM + FOREARM + HAND) * size * 0.93;
       let pitch = 0.15 + (pose.lean ?? 0);
       for (; pitch < 1.2; pitch += 0.04) {
         torso.rotation.set(pitch, 0, 0);
@@ -217,15 +225,15 @@ export function createPerson({
         // The grip is in the middle of the hand, a hand-length past the wrist
         shoulderWorld(arm, shoulderPos);
         target.copy(pose.grips[i]);
-        target.addScaledVector(dir.subVectors(target, shoulderPos).normalize(), -HAND);
+        target.addScaledVector(dir.subVectors(target, shoulderPos).normalize(), -HAND * size);
         pole.copy(right).multiplyScalar(arm.side * 0.8).addScaledVector(up, -0.6).addScaledVector(fwd, -0.2); // elbows out and down
-        reach(arm.shoulder, arm.elbow, UPPER_ARM, FOREARM, target, pole);
+        reach(arm.shoulder, arm.elbow, UPPER_ARM * size, FOREARM * size, target, pole);
         orientLike(arm.wrist, person, -Math.PI / 2 + 0.3, 0, 0); // hand forward, palm down over the bar
       });
       legs.forEach((leg, i) => {
-        target.copy(pose.pegs[i]).addScaledVector(up, 0.075); // the ankle sits above the sole
+        target.copy(pose.pegs[i]).addScaledVector(up, 0.075 * size); // the ankle sits above the sole
         pole.copy(fwd).addScaledVector(right, leg.side * 0.25).addScaledVector(up, 0.3); // knees forward
-        reach(leg.hip, leg.knee, THIGH, SHIN, target, pole);
+        reach(leg.hip, leg.knee, THIGH * size, SHIN * size, target, pole);
         orientLike(leg.ankle, person); // feet flat, pointing forward
       });
       return;
@@ -237,6 +245,30 @@ export function createPerson({
     for (const j of [torso, ...arms.flatMap((a) => [a.shoulder, a.elbow, a.wrist]), ...legs.flatMap((l) => [l.hip, l.knee, l.ankle])]) {
       j.rotation.y += -j.rotation.y * k;
       j.rotation.z += -j.rotation.z * k;
+    }
+
+    // ---- Sitting on a seat ----
+    if (pose && pose.sit !== undefined) {
+      const hipY = pose.sit / size + 0.1; // hip joints a thigh's thickness above the seat
+      pelvis.position.y += (hipY - pelvis.position.y) * k;
+      pelvis.rotation.y += -pelvis.rotation.y * k;
+      // Knees bent so the feet reach the floor
+      const drop = THREE.MathUtils.clamp((hipY - 0.02 - 0.07) / SHIN, -1, 1);
+      legs.forEach((leg) => {
+        toX(leg.hip, -Math.PI / 2 + 0.05, k);
+        leg.hip.rotation.z += (leg.side * 0.06 - leg.hip.rotation.z) * k; // knees a little apart
+        toX(leg.knee, Math.acos(drop) - 0.05, k);
+        toX(leg.ankle, 0, k);
+      });
+      toX(torso, -0.12, k); // leaning back
+      toX(head, 0.08, k);
+      arms.forEach((arm) => {
+        toX(arm.shoulder, -0.45, k);
+        arm.shoulder.rotation.z += (arm.side * 0.12 - arm.shoulder.rotation.z) * k;
+        toX(arm.elbow, -0.95, k); // hands resting on the thighs
+        toX(arm.wrist, 0.3, k);
+      });
+      return;
     }
 
     // ---- Fixed pose (ragdoll) ----

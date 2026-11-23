@@ -64,8 +64,8 @@ export function createPlayer(scene, camera, world) {
       return;
     }
     if (e.repeat) return;
-    if (e.code === 'KeyE') toggleRide();
-    if (e.code === 'KeyF' && !world.apartment.interact(shop.bag)) shop.interact();
+    if (e.code === 'KeyE' && mode !== 'sitting') toggleRide();
+    if (e.code === 'KeyF' && !world.apartment.interact(shop.bag, seating)) shop.interact();
     if (e.code === 'KeyR' && mode !== 'walking') resetBike();
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
@@ -181,11 +181,38 @@ export function createPlayer(scene, camera, world) {
     };
   }
 
+  // Sitting on a seat (the apartment's sofa). Any walking key or F gets you up.
+  let sitSeat = null;
+  const seating = {
+    get sitting() { return mode === 'sitting'; },
+    get seat() { return sitSeat; },
+    get position() { return person.position; },
+    sit(seat) {
+      mode = 'sitting';
+      sitSeat = seat;
+      person.position.set(seat.x, 0, seat.z);
+      person.rotation.set(0, seat.yaw, 0);
+    },
+    standUp({ x, z, yaw }) {
+      mode = 'walking';
+      sitSeat = null;
+      person.position.set(x, world.heightAt(x, z), z);
+      person.rotation.set(0, yaw, 0);
+    },
+  };
+  function updateSitting(dt) {
+    person.userData.animate(dt, 0, { sit: sitSeat.height });
+    if (pressed('KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight')) {
+      const yaw = sitSeat.yaw;
+      seating.standUp({ x: sitSeat.x + Math.sin(yaw) * 0.8, z: sitSeat.z + Math.cos(yaw) * 0.8, yaw });
+    }
+  }
+
   // The rider moves their body with the lean input
   let riderLean = 0;
   function updateRider(dt, lean) {
     riderLean += (lean - riderLean) * (1 - Math.exp(-dt * 10));
-    person.position.set(0, 0, riderLean * 0.12);
+    person.position.set(0, -person.userData.seatDrop, riderLean * 0.12);
     person.rotation.x = 0;
     // Hands always on the grips and feet on the pegs; leaning forward bends the back more
     const { grips, pegs } = bike.riderTargets();
@@ -243,6 +270,9 @@ export function createPlayer(scene, camera, world) {
       if (bike.state.crashed) ejectRider();
       else updateRider(dt, input.lean);
       checkGarage();
+    } else if (mode === 'sitting') {
+      bike.update(dt);
+      updateSitting(dt);
     } else if (mode === 'crashed') {
       bike.update(dt);
       updateRagdoll(dt);
@@ -269,7 +299,7 @@ export function createPlayer(scene, camera, world) {
 
   // World position the camera should follow
   function getFocus(target) {
-    return (mode === 'walking' ? person : bike.object).getWorldPosition(target);
+    return (mode === 'walking' || mode === 'sitting' ? person : bike.object).getWorldPosition(target);
   }
 
   // First person: hide the head so it doesn't block the view
@@ -293,6 +323,7 @@ export function createPlayer(scene, camera, world) {
     setNight: (night) => bike.setNight(mode === 'riding' ? night : 0), // headlight only while riding
     get mode() { return mode; },
     person,
+    get sitting() { return mode === 'sitting'; },
     shopBag: shop.bag, // product ids bought and carried (the apartment's fridge takes them)
   };
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { wallMaterial } from './buildings.js';
 import { productMesh, productName } from './shop.js';
 
@@ -6,8 +7,8 @@ import { productMesh, productName } from './shop.js';
 // and z0..z1 (outside edges). The front door is on the south side (z1), facing the
 // crossroads, and opens by itself when you walk up to it.
 //
-//   bedroom (north)  | bed, wardrobe, rug
-//   ---- wall with a doorway ----
+//   ---- closed wall (the rest of the floor plan, north, isn't used) ----
+//   mattress along that wall
 //   living room (west) sofa, TV, rug  |  kitchen (east): fridge, counter, stove, sink, table
 //   front door (south)
 //
@@ -94,20 +95,16 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
   const ceiling = box(width - 2 * T, 0.1, depth - 2 * T, cx, height - 0.05, cz, plain(0xf4f2ec));
   const lampShades = [];
   const warm = plain(0xfff1d6, { emissive: 0xffe2b0, emissiveIntensity: 1.4 });
-  for (const [lx, lz] of [[cx - 2.5, z1 - 6], [cx + 3, z1 - 5], [cx, z0 + 5]]) {
+  for (const [lx, lz] of [[cx - 2.5, z1 - 6], [cx + 3, z1 - 5]]) {
     lampShades.push(box(0.5, 0.18, 0.5, lx, height - 0.2, lz, warm));
     const light = new THREE.PointLight(0xffe7c4, 5, 11, 1.4);
     light.position.set(lx, height - 0.45, lz);
     group.add(light);
   }
 
-  // Wall between the living room and the bedroom, with a doorway on the west side
+  // The apartment ends at a solid wall here; the north part of the floor plan isn't used
   const wallZ = z0 + 10;
-  const gapX0 = x0 + 1.5;
-  const gapX1 = gapX0 + 1.4;
-  box(gapX0 - x0 - T, height, 0.15, (x0 + T + gapX0) / 2, height / 2, wallZ, paper, true);
-  box(x1 - gapX1, height, 0.15, (gapX1 + x1) / 2, height / 2, wallZ, paper, true);
-  box(gapX1 - gapX0, height - 2.3, 0.15, (gapX0 + gapX1) / 2, (height + 2.3) / 2, wallZ, paper);
+  box(width - 2 * T, height, 0.15, cx, height / 2, wallZ, paper, true);
 
   // ---- Furniture ------------------------------------------------------------------------
   const wood = plain(0x8a6440, { roughness: 0.6 });
@@ -149,10 +146,16 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
 
   // Living room: sofa against the west wall, a rug, a coffee table and the TV
   const sz = z1 - 6;
-  box(0.9, 0.42, 2.2, x0 + T + 0.45, 0.21, sz, fabric, true);
+  // (seat cushions on top at 0.45 m, a normal sitting height)
+  box(0.9, 0.32, 2.2, x0 + T + 0.45, 0.16, sz, fabric, true);
   box(0.25, 0.85, 2.2, x0 + T + 0.12, 0.42, sz, fabric);
-  for (const s of [-1, 1]) box(0.9, 0.62, 0.2, x0 + T + 0.45, 0.31, sz + s * 1.1, fabric);
-  for (const s of [-0.55, 0.55]) box(0.7, 0.14, 1.0, x0 + T + 0.5, 0.48, sz + s, plain(0x5c7da0, { roughness: 1 })); // cushions
+  for (const s of [-1, 1]) box(0.9, 0.58, 0.2, x0 + T + 0.45, 0.29, sz + s * 1.1, fabric);
+  for (const s of [-0.5, 0.5]) box(0.66, 0.13, 0.98, x0 + T + 0.52, 0.385, sz + s, plain(0x5c7da0, { roughness: 1 })); // cushions
+  // The two places to sit, facing the TV (+x)
+  const SEAT_HEIGHT = 0.45;
+  const seats = [-0.5, 0.5].map((dz) => ({ x: x0 + T + 0.52, z: sz + dz, yaw: Math.PI / 2, height: SEAT_HEIGHT }));
+  const sofaFront = { x: x0 + T + 1.3, z: sz };
+  let nearSofa = false;
   const rug = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.2).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({ map: rugTexture(), roughness: 1, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }));
   rug.position.set(x0 + 2.6, 0.06, sz);
@@ -171,16 +174,34 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
   let tvOn = true;
   let nearTv = false;
 
-  // Bedroom: bed, wardrobe, a small rug
-  const bedX = x1 - 1.4;
-  const bedZ = z0 + 3;
-  box(1.6, 0.4, 2.1, bedX, 0.2, bedZ, darkWood, true);
-  box(1.5, 0.18, 2.0, bedX, 0.49, bedZ, white); // mattress
-  box(1.52, 0.1, 1.4, bedX, 0.62, bedZ + 0.3, plain(0x7a9a6a, { roughness: 1 })); // duvet
-  box(0.6, 0.12, 0.4, bedX - 0.35, 0.64, bedZ - 0.75, white); // pillows
-  box(0.6, 0.12, 0.4, bedX + 0.35, 0.64, bedZ - 0.75, white);
-  box(1.7, 1.0, 0.08, bedX, 0.7, z0 + T + 0.04, darkWood); // headboard
-  box(0.6, 2.1, 1.8, x0 + T + 0.3, 1.05, z0 + 4, wood, true); // wardrobe
+  // A sleeping-bag mattress on the floor along the back wall (public/models/mattress.glb)
+  const MATTRESS = { x: x1 - 5.2, z: wallZ + 0.6, length: 1.95 };
+  colliders.push({ x: MATTRESS.x, z: MATTRESS.z, hw: MATTRESS.length / 2, hd: 0.45, rot: 0 });
+  new GLTFLoader().load('/models/mattress.glb', (gltf) => {
+    const model = gltf.scene;
+    model.updateMatrixWorld(true);
+    const box3 = new THREE.Box3().setFromObject(model);
+    const size = box3.getSize(new THREE.Vector3());
+    // Lay it flat with its long side along x, sized to MATTRESS.length
+    if (size.z > size.x) model.rotation.y = Math.PI / 2;
+    model.updateMatrixWorld(true);
+    box3.setFromObject(model);
+    box3.getSize(size);
+    model.scale.setScalar(MATTRESS.length / Math.max(size.x, size.z));
+    model.updateMatrixWorld(true);
+    box3.setFromObject(model);
+    const center = box3.getCenter(new THREE.Vector3());
+    model.position.x += MATTRESS.x - center.x;
+    model.position.z += MATTRESS.z - center.z;
+    model.position.y += 0.05 - box3.min.y;
+    model.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+    group.add(model);
+  }, undefined, (err) => console.error('Could not load the mattress', err));
 
   // ---- Fridge ------------------------------------------------------------------------------
   // Tall, against the east wall at the north end of the kitchen counter, door facing west.
@@ -262,11 +283,13 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
   let messageTime = 0;
   const ui = createUi();
 
-  const isInside = (p) => p.x > x0 + T && p.x < x1 && p.z > z0 + T && p.z < z1 - T;
+  const isInside = (p) => p.x > x0 + T && p.x < x1 && p.z > wallZ && p.z < z1 - T;
 
   // focus: player position; person: the player's Object3D; walking: on foot;
   // keepRoof: first-person camera; bag: product ids carried (from the shop)
-  function update(dt, focus, person, walking, keepRoof, bag) {
+  let sitting = false;
+  function update(dt, focus, person, walking, keepRoof, bag, isSitting = false) {
+    sitting = isSitting;
     const inside = isInside(focus);
     // Hide the floors above and our ceiling while inside (third person only). The
     // S-market's update has already shown them again if we're outside both.
@@ -284,6 +307,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     const p = person.position;
     nearFridge = walking && Math.hypot(p.x - fridgeFront.x, p.z - fridgeFront.z) < FRIDGE_REACH;
     nearTv = walking && !nearFridge && Math.hypot(p.x - tvFront.x, p.z - tvFront.z) < 1.3;
+    nearSofa = walking && !nearFridge && !nearTv && Math.abs(p.z - sofaFront.z) < 1.3 && p.x > x0 && p.x < sofaFront.x + 0.6;
     if (!nearFridge) fridgeOpen = false;
     openAmount += ((fridgeOpen ? 1 : 0) - openAmount) * Math.min(1, dt * 6);
     doorHinge.rotation.y = -openAmount * 1.9; // swings out into the room
@@ -293,6 +317,8 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     messageTime = Math.max(0, messageTime - dt);
     let prompt = '';
     if (nearTv) prompt = tvOn ? 'F – sammuta TV' : 'F – avaa TV';
+    if (nearSofa) prompt = 'F – istu sohvalle';
+    if (sitting) prompt = 'F tai WASD – nouse ylös';
     if (nearFridge) {
       if (bag.length) prompt = `F – laita ostokset jääkaappiin (${bag.length})`;
       else prompt = fridgeOpen ? 'F – sulje jääkaappi' : 'F – avaa jääkaappi';
@@ -305,7 +331,19 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
   }
 
   // F at the fridge. Returns true if used.
-  function interact(bag) {
+  // player: { sit(seat), standUp(), sitting } for the sofa
+  function interact(bag, player) {
+    if (player?.sitting) {
+      player.standUp({ x: sofaFront.x, z: player.seat.z, yaw: Math.PI / 2 });
+      return true;
+    }
+    if (nearSofa && player) {
+      // The free seat nearest to you
+      const p = player.position;
+      const seat = seats.reduce((a, b) => (Math.abs(a.z - p.z) <= Math.abs(b.z - p.z) ? a : b));
+      player.sit(seat);
+      return true;
+    }
     if (nearTv) {
       tvOn = !tvOn;
       return true;
