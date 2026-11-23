@@ -270,3 +270,98 @@ function createGarageSignTexture() {
   tex.anisotropy = 8;
   return tex;
 }
+
+// An S-market grocery store on the ground floor of a building's wall: shop windows, a
+// glass entrance in the middle, and a green sign band above with the store's name.
+// x, z: the middle of the wall at ground level. rot: the direction the store faces
+// (0 = +z, Math.PI / 2 = +x). length: how much of the wall the store covers.
+export function createSMarket(scene, { x, z, rot = 0, length = 20, height = 3.5 }) {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  group.rotation.y = rot;
+  scene.add(group);
+
+  const add = (w, h, d, px, py, pz, material) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    m.position.set(px, py, pz);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    group.add(m);
+    return m;
+  };
+
+  // White panel covering the ground floor, with the windows and door set into it
+  add(length, height, 0.1, 0, height / 2, 0.05, new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.8 }));
+
+  // Shop windows on both sides of the entrance, lit from inside
+  const glass = new THREE.MeshStandardMaterial({
+    color: 0xbfd9e6, emissive: 0xfff3d6, emissiveIntensity: 0.25, roughness: 0.1, metalness: 0.3,
+  });
+  const frame = new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.6, metalness: 0.4 });
+  const doorW = 2.6;
+  const winW = (length - doorW) / 2 - 1.4;
+  for (const s of [-1, 1]) {
+    const cx = s * (doorW / 2 + 0.7 + winW / 2);
+    add(winW, 2.2, 0.06, cx, 1.45, 0.13, glass);
+    add(winW + 0.2, 0.1, 0.1, cx, 0.3, 0.14, frame);
+    add(winW + 0.2, 0.1, 0.1, cx, 2.6, 0.14, frame);
+  }
+
+  // Sliding glass doors, slightly apart, in a dark frame
+  for (const s of [-1, 1]) add(doorW / 2 - 0.15, 2.4, 0.05, s * (doorW / 4 + 0.08), 1.25, 0.15, glass);
+  add(doorW + 0.3, 0.15, 0.12, 0, 2.5, 0.15, frame);
+  for (const s of [-1, 1]) add(0.12, 2.5, 0.12, s * (doorW / 2 + 0.1), 1.25, 0.15, frame);
+
+  // Green sign band along the top, with the name over the door
+  const green = new THREE.MeshStandardMaterial({ color: 0x00843d, roughness: 0.6 });
+  add(length + 0.4, 0.9, 0.3, 0, height - 0.1, 0.2, green);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.1), new THREE.MeshStandardMaterial({
+    map: createSMarketSignTexture(), emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.5,
+  }));
+  sign.material.emissiveMap = sign.material.map;
+  sign.position.set(0, height - 0.1, 0.36);
+  group.add(sign);
+
+  // Doormat
+  const mat = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.4).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+  mat.position.set(0, 0.06, 0.9);
+  group.add(mat);
+
+  return group;
+}
+
+// White "S-market" on green, with the round S badge in front
+function createSMarketSignTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 188;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#00843d';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 120px "Arial Black", Impact, sans-serif';
+  const text = 'S-market';
+  const r = 70;
+  const gap = 30;
+  const total = r * 2 + gap + ctx.measureText(text).width;
+  let x = (canvas.width - total) / 2;
+  const cy = canvas.height / 2;
+  // Badge: white circle with a green S
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(x + r, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#00843d';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 120px "Arial Black", Impact, sans-serif';
+  ctx.fillText('S', x + r, cy + 6);
+  x += r * 2 + gap;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(text, x, cy + 6);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}

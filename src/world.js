@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { WORLD_SIZE, STREETS, PAVED_HALF_WIDTH } from './config.js';
 import { createRoads, pavingMaterial } from './roads.js';
 import { flatRect } from './surfaces.js';
-import { createBuilding, createBikeShop, createGarage } from './buildings.js';
+import { createBuilding, createBikeShop, createGarage, createSMarket } from './buildings.js';
 import { createJumps, heightAt, JUMPS_AREA } from './jumps.js';
 import { createTown } from './town.js';
 
@@ -11,7 +11,7 @@ export { WORLD_SIZE };
 // Map layout (north is -z, east is +x; seen from the start the camera looks north).
 // The center of town is hand-made, around the crossroads at (0, 0):
 //
-//   [ square building ] | [      BIKE SHOP      ][GARAGE]
+//   [ square building ]S| [      BIKE SHOP      ][GARAGE]     S = S-market on its east side
 //   --------------------+-----------------------   east-west road
 //   [ crooked building] | [ dirt jumps          ]
 //                       north-south road
@@ -64,6 +64,11 @@ export function createWorld(scene) {
     }),
   ].map((b) => b.collider);
 
+  // S-market on the ground floor of the square building's east side, facing the
+  // north-south road, with paving from the sidewalk up to the door
+  createSMarket(scene, { x: -12, z: -23, rot: Math.PI / 2, length: 20 });
+  scene.add(flatRect(-12, -33, -6, -13, 0.04, pavingMaterial()));
+
   // Garage on the east end of the bike shop: drive in to pick a moped
   const garage = createGarage(scene, { x0: 49, x1: 61, z0: -24, z1: -11 });
   special.push(...garage.colliders);
@@ -86,6 +91,7 @@ export function surfaceAt(x, z) {
   if (x >= a.x0 && x <= a.x1 && z >= a.z0 && z <= a.z1) return SURFACES.dirt;
   if (STREETS.some((c) => Math.abs(x - c) < PAVED_HALF_WIDTH || Math.abs(z - c) < PAVED_HALF_WIDTH)) return SURFACES.asphalt;
   if (x > 13 && x < 61 && z > -24 && z < -6) return SURFACES.asphalt; // bike shop forecourt and garage floor
+  if (x > -12 && x < -6 && z > -33 && z < -13) return SURFACES.asphalt; // in front of the S-market
   return SURFACES.grass;
 }
 
