@@ -281,6 +281,11 @@ class TwoStroke extends AudioWorkletProcessor {
       const f = rpm / 60;
 
       this.phase += 1 / sr;
+      // Never wait longer than about one turn at the current rpm. (The gap to the next
+      // firing is set at each firing; after the engine has stopped (rpm ~ 0) it would
+      // otherwise stay up to a minute, and the engine went silent when it started again.)
+      const longest = 1.1 / f;
+      if (this.period > longest) this.period = longest;
       if (this.phase >= this.period) {
         this.phase -= this.period;
         this.period = (1 / f) * (1 + (Math.random() - 0.5) * 0.06); // a little uneven
