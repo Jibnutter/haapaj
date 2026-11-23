@@ -19,17 +19,17 @@ const PAY_DISTANCE = 1.4; // m from the customer's spot at the checkout
 
 // Product kinds: name, price, look. shape picks the 3D model, colors its label.
 const PRODUCTS = [
-  { id: 'milk', name: 'Maito 1 l', price: 1.19, shape: 'carton', colors: ['#2a6fc9', '#ffffff'], label: 'MAITO' },
-  { id: 'juice', name: 'Appelsiinimehu 1 l', price: 2.29, shape: 'carton', colors: ['#f28c1b', '#fff4d6'], label: 'MEHU' },
-  { id: 'rye', name: 'Ruisleipä', price: 2.49, shape: 'loaf', colors: ['#5b3a22', '#d9b88c'], label: 'RUIS' },
-  { id: 'coffee', name: 'Kahvi 500 g', price: 5.49, shape: 'bag', colors: ['#b3171d', '#f3d27a'], label: 'KAHVI' },
-  { id: 'chips', name: 'Sipsit', price: 2.39, shape: 'chips', colors: ['#f0c419', '#c8281e'], label: 'SIPSIT' },
-  { id: 'candy', name: 'Irtokarkit', price: 2.99, shape: 'chips', colors: ['#e6407a', '#ffffff'], label: 'KARKKI' },
-  { id: 'energy', name: 'Energiajuoma', price: 1.89, shape: 'can', colors: ['#1d1f24', '#7cf03c'], label: 'ENERGY' },
-  { id: 'soda', name: 'Limsa 1,5 l', price: 2.19, shape: 'bottle', colors: ['#c62a20', '#ffffff'], label: 'LIMSA' },
-  { id: 'sausage', name: 'Lenkkimakkara', price: 3.29, shape: 'sausage', colors: ['#8d3b2c', '#e9c9a0'], label: '' },
-  { id: 'banana', name: 'Banaanit', price: 1.59, shape: 'banana', colors: ['#f2d23c', '#6b5a22'], label: '' },
-  { id: 'oil', name: 'Kaksitahtiöljy 1 l', price: 9.9, shape: 'jug', colors: ['#2b8a3e', '#f2f2f2'], label: '2T' },
+  { id: 'milk', name: 'Milk 1 l', price: 1.19, shape: 'carton', colors: ['#2a6fc9', '#ffffff'], label: 'MAITO' },
+  { id: 'juice', name: 'Orange juice 1 l', price: 2.29, shape: 'carton', colors: ['#f28c1b', '#fff4d6'], label: 'MEHU' },
+  { id: 'rye', name: 'Rye bread', price: 2.49, shape: 'loaf', colors: ['#5b3a22', '#d9b88c'], label: 'RUIS' },
+  { id: 'coffee', name: 'Coffee 500 g', price: 5.49, shape: 'bag', colors: ['#b3171d', '#f3d27a'], label: 'KAHVI' },
+  { id: 'chips', name: 'Crisps', price: 2.39, shape: 'chips', colors: ['#f0c419', '#c8281e'], label: 'SIPSIT' },
+  { id: 'candy', name: 'Pick & mix sweets', price: 2.99, shape: 'chips', colors: ['#e6407a', '#ffffff'], label: 'KARKKI' },
+  { id: 'energy', name: 'Energy drink', price: 1.89, shape: 'can', colors: ['#1d1f24', '#7cf03c'], label: 'ENERGY' },
+  { id: 'soda', name: 'Soda 1.5 l', price: 2.19, shape: 'bottle', colors: ['#c62a20', '#ffffff'], label: 'LIMSA' },
+  { id: 'sausage', name: 'Ring sausage', price: 3.29, shape: 'sausage', colors: ['#8d3b2c', '#e9c9a0'], label: '' },
+  { id: 'banana', name: 'Bananas', price: 1.59, shape: 'banana', colors: ['#f2d23c', '#6b5a22'], label: '' },
+  { id: 'oil', name: '2-stroke oil 1 l', price: 9.9, shape: 'jug', colors: ['#2b8a3e', '#f2f2f2'], label: '2T' },
 ];
 const byId = Object.fromEntries(PRODUCTS.map((p) => [p.id, p]));
 
@@ -45,7 +45,7 @@ const LAYOUT = [
   ['banana', 'chips', 'coffee'],
 ];
 
-export const euro = (v) => `${v.toFixed(2).replace('.', ',')} €`;
+export const euro = (v) => `€${v.toFixed(2)}`;
 
 // A product's 3D model by id (shared geometry, own material), for anywhere it's shown
 const lookCache = {};
@@ -192,11 +192,11 @@ export function createShop(scene, smarket, camera) {
   function startCheckout() {
     const sum = Math.round(total() * 100) / 100;
     if (sum > wallet.money + 1e-9) {
-      say(`Kassa: Se tekee ${euro(sum)}, mutta sinulla on vain ${euro(wallet.money)}. Jätä jotain pois.`);
+      say(`Clerk: That's ${euro(sum)}, but you only have ${euro(wallet.money)}. Put something back.`);
       return;
     }
     checkout = { queue: [...basket], onBelt: [], wait: 0, sum, landing: 0 };
-    say('Kassa: Hei! Laitetaan tuotteet hihnalle.');
+    say('Clerk: Hi! Let\'s put your things on the belt.');
   }
 
   function updateCheckout(dt) {
@@ -246,7 +246,7 @@ export function createShop(scene, smarket, camera) {
     // All done: pay
     if (!c.queue.length && !c.onBelt.length && !c.landing) {
       wallet.add(-c.sum);
-      say(`Kassa: ${euro(c.sum)}, kiitos! Hyvää päivänjatkoa!`);
+      say(`Clerk: ${euro(c.sum)}, thanks! Have a nice day!`);
       ui.paid();
       checkout = null;
     }
@@ -260,7 +260,7 @@ export function createShop(scene, smarket, camera) {
     // Walking out with things you haven't paid for
     if (wasInside && !inside && basket.length && !checkout) {
       for (const item of basket.splice(0)) putBack(item);
-      say('PIIP PIIP! Hälytys – maksamattomat tuotteet palautettiin hyllyyn.');
+      say('BEEP BEEP! Alarm – the unpaid items went back on the shelves.');
       ui.alarm();
     }
     // The basket goes back on the stack when you leave or get on the bike
@@ -333,11 +333,11 @@ export function createShop(scene, smarket, camera) {
 
     messageTime = Math.max(0, messageTime - dt);
     let prompt = '';
-    if (checkout) prompt = 'Kassa skannaa tuotteitasi…';
-    else if (atRegister && basket.length) prompt = `F – maksa ${euro(total())} kassalla`;
-    else if (atBaskets) prompt = holding ? (basket.length ? '' : 'F – palauta kori') : 'F – ota ostoskori';
-    else if (target) prompt = holding ? `F – ota ${target.product.name} (${euro(target.product.price)})` : 'Ota ensin ostoskori ovensuusta';
-    else if (atRegister) prompt = 'Kassa – ota ensin tuotteita hyllystä';
+    if (checkout) prompt = 'The clerk is scanning your items…';
+    else if (atRegister && basket.length) prompt = `F – pay ${euro(total())} at the checkout`;
+    else if (atBaskets) prompt = holding ? (basket.length ? '' : 'F – put the basket back') : 'F – take a shopping basket';
+    else if (target) prompt = holding ? `F – take ${target.product.name} (${euro(target.product.price)})` : 'Take a shopping basket by the door first';
+    else if (atRegister) prompt = 'Checkout – take some items from the shelves first';
     ui.render({ prompt, message: messageTime > 0 ? message : '', wallet: wallet.money, basket, bag, inside });
 
     // The cursor on the product you're pointing at
@@ -378,7 +378,7 @@ export function createShop(scene, smarket, camera) {
     }
     if (atBaskets && !holding) {
       takeBasket(person);
-      say('Ostoskori käteen');
+      say('You took a shopping basket');
       return true;
     }
     if (atBaskets && holding && !basket.length) {
@@ -387,11 +387,11 @@ export function createShop(scene, smarket, camera) {
     }
     if (target) {
       if (!holding) {
-        say('Ota ensin ostoskori – niitä on ovensuussa vasemmalla.');
+        say('Take a shopping basket first – they\'re by the door, on the left.');
         return true;
       }
       putInBasket(target);
-      say(`${target.product.name} koriin`);
+      say(`${target.product.name} in the basket`);
       target.mesh.material.emissive.setHex(0x000000);
       target = null;
       return true;
@@ -651,12 +651,12 @@ function createShopUi() {
         <div style="display:flex;align-items:center;gap:6px;font-weight:700;color:#054373">
           <span style="background:#054373;color:#fff;border-radius:50%;width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;font-size:12px">S</span>
           S-market</div>
-        <div style="margin-top:6px">Lompakko: <b>${euro(wallet)}</b></div>
-        ${basket.length ? `<div style="margin-top:6px;font-weight:600">Kori (${euro(basketTotal)})</div>
+        <div style="margin-top:6px">Wallet: <b>${euro(wallet)}</b></div>
+        ${basket.length ? `<div style="margin-top:6px;font-weight:600">Basket (${euro(basketTotal)})</div>
           <div style="font-size:12px;opacity:.85">${counts(basket.map((i) => i.product.id)).join('<br>')}</div>` : ''}
-        ${bag.length ? `<div style="margin-top:6px;font-weight:600">Ostoskassi</div>
+        ${bag.length ? `<div style="margin-top:6px;font-weight:600">Shopping bag</div>
           <div style="font-size:12px;opacity:.85">${counts(bag).join('<br>')}</div>` : ''}
-        ${inside && !basket.length && !bag.length ? '<div style="font-size:12px;opacity:.7;margin-top:4px">Ota tuotteita hyllystä (F) ja maksa kassalla.</div>' : ''}`;
+        ${inside && !basket.length && !bag.length ? '<div style="font-size:12px;opacity:.7;margin-top:4px">Take items from the shelves (F) and pay at the checkout.</div>' : ''}`;
       if (html !== last) {
         panel.innerHTML = html;
         last = html;

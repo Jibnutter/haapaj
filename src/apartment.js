@@ -453,7 +453,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
       }
       if (eating <= 0 && heldFood) {
         heldFood.mesh.removeFromParent();
-        message = `Nam! Söit: ${productName(heldFood.id)}`;
+        message = `Yum! You ate: ${productName(heldFood.id)}`;
         messageTime = 3;
         heldFood = null;
       }
@@ -465,20 +465,20 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
 
     messageTime = Math.max(0, messageTime - dt);
     let prompt = '';
-    if (nearTv) prompt = tvOn ? 'F – sammuta TV' : 'F – avaa TV';
-    if (nearSofa) prompt = 'F – istu sohvalle';
-    if (nearMattress) prompt = canSleep() ? 'F – mene nukkumaan' : `Nukkumaan vasta klo 18 jälkeen (nyt ${clockText()})`;
-    if (sitting) prompt = sleep ? '' : 'F tai WASD – nouse ylös';
+    if (nearTv) prompt = tvOn ? 'F – turn the TV off' : 'F – turn the TV on';
+    if (nearSofa) prompt = 'F – sit on the sofa';
+    if (nearMattress) prompt = canSleep() ? 'F – go to sleep' : `You can sleep after 18:00 (now ${clockText()})`;
+    if (sitting) prompt = sleep ? '' : 'F or WASD – get up';
     if (nearFridge) {
-      if (bag.length) prompt = `F – laita ostokset jääkaappiin (${bag.length})`;
-      else if (fridgeTarget) prompt = `F – ota ${productName(stock[fridgeTarget.userData.stockIndex])}`;
-      else prompt = fridgeOpen ? 'F – sulje jääkaappi' : 'F – avaa jääkaappi';
+      if (bag.length) prompt = `F – put your shopping in the fridge (${bag.length})`;
+      else if (fridgeTarget) prompt = `F – take ${productName(stock[fridgeTarget.userData.stockIndex])}`;
+      else prompt = fridgeOpen ? 'F – close the fridge' : 'F – open the fridge';
     }
     if (heldFood && !sleep) {
       const name = productName(heldFood.id);
-      if (eating > 0) prompt = 'Nam nam…';
-      else if (nearFridge) prompt = `F – laita ${name} takaisin · G – syö`;
-      else prompt = `F – syö ${name}`;
+      if (eating > 0) prompt = 'Nom nom…';
+      else if (nearFridge) prompt = `F – put ${name} back · G – eat`;
+      else prompt = `F – eat ${name}`;
     }
     ui.render({
       prompt,
@@ -526,7 +526,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     } else {
       fade.style.opacity = '0';
       bed.busy = false;
-      message = `Hyvää huomenta! Päivä ${api.clock?.day ?? ''}, klo 06:00`;
+      message = `Good morning! Day ${api.clock?.day ?? ''}, 06:00`;
       messageTime = 4;
       sleep = null;
     }
@@ -541,7 +541,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     stock.push(heldFood.id);
     saveFridge(stock);
     heldFood.mesh.removeFromParent();
-    message = `${productName(heldFood.id)} takaisin jääkaappiin`;
+    message = `${productName(heldFood.id)} back in the fridge`;
     messageTime = 2;
     heldFood = null;
     showStock();
@@ -571,7 +571,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
       mesh.rotation.set(Math.PI / 2, 0, 0); // stands up out of the fist
       api.person.userData.leftHand.add(mesh);
       heldFood = { id, mesh };
-      message = `Otit: ${productName(id)}`;
+      message = `You took: ${productName(id)}`;
       messageTime = 2;
       return true;
     }
@@ -583,7 +583,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     }
     if (nearMattress && player) {
       if (!canSleep()) {
-        message = `Vielä liian aikaista nukkua – nukkumaan pääsee klo 18 jälkeen.`;
+        message = `Too early to sleep – you can go to bed after 18:00.`;
         messageTime = 3;
         return true;
       }
@@ -610,7 +610,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
       saveFridge(stock);
       showStock();
       setFridge(true);
-      message = `Jääkaappiin: ${n} ${n === 1 ? 'tuote' : 'tuotetta'}`;
+      message = `Into the fridge: ${n} ${n === 1 ? 'item' : 'items'}`;
       messageTime = 3;
     } else {
       setFridge(!fridgeOpen);
@@ -925,9 +925,9 @@ function createUi() {
         if (contents) {
           const counts = new Map();
           for (const id of contents) counts.set(id, (counts.get(id) ?? 0) + 1);
-          panel.innerHTML = `<div style="font-weight:700">Jääkaappi</div>${contents.length
+          panel.innerHTML = `<div style="font-weight:700">Fridge</div>${contents.length
             ? [...counts].map(([id, n]) => `<div style="font-size:12px">${n} × ${productName(id)}</div>`).join('')
-            : '<div style="font-size:12px;opacity:.7">Tyhjä. Käy S-marketissa!</div>'}`;
+            : '<div style="font-size:12px;opacity:.7">Empty. Go to the S-market!</div>'}`;
         }
         panel.style.display = contents ? 'block' : 'none';
       }

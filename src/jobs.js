@@ -21,21 +21,21 @@ const SAFE_DISTANCE = 30; // m from the blast to get paid
 
 const KINDS = {
   courier: {
-    title: 'Kuriirikeikka',
-    blurb: 'Hae paketti ja vie se ostajalle. Älä kysele mitä siinä on.',
-    pickup: 'Hae paketti', dropoff: 'Vie paketti ostajalle', color: 0x9b5cff,
+    title: 'Courier run',
+    blurb: 'Pick up a package and take it to the buyer. Don\'t ask what\'s in it.',
+    pickup: 'Pick up the package', dropoff: 'Take the package to the buyer', color: 0x9b5cff,
     pay: (d) => 60 + d * 0.25, time: (d) => 25 + d / 7,
   },
   bomb: {
-    title: 'Räjäytyskeikka',
-    blurb: 'Hae laite, vie se kohteeseen ja häivy ennen kuin se räjähtää.',
-    pickup: 'Hae laite', dropoff: 'Vie laite kohteeseen', color: 0xff3b2f,
+    title: 'Bomb job',
+    blurb: 'Pick up the device, take it to the target and get away before it blows.',
+    pickup: 'Pick up the device', dropoff: 'Take the device to the target', color: 0xff3b2f,
     pay: (d) => 150 + d * 0.3, time: () => null,
   },
   pizza: {
-    title: 'Pizzakuski',
-    blurb: 'Kuuma pizza asiakkaan ovelle ennen kuin se jäähtyy.',
-    pickup: 'Hae pizza pizzeriasta', dropoff: 'Vie pizza asiakkaalle', color: 0xffb020,
+    title: 'Pizza delivery',
+    blurb: 'A hot pizza to the customer\'s door before it goes cold.',
+    pickup: 'Pick up the pizza at the pizzeria', dropoff: 'Take the pizza to the customer', color: 0xffb020,
     pay: (d) => 18 + d * 0.06, time: (d) => 20 + d / 6,
   },
 };
@@ -105,14 +105,14 @@ export function createJobs(scene, { person, clock }) {
     if (!offer) return false;
     job = { ...offer, step: 'pickup', timeLeft: null, fuse: 0 };
     offers.splice(index, 1, makeOffer(offer.kind));
-    say(`${KINDS[job.kind].title}: ${KINDS[job.kind].pickup.toLowerCase()}. Kohde on merkitty karttaan.`);
+    say(`${KINDS[job.kind].title}: ${KINDS[job.kind].pickup.toLowerCase()}. It's marked on the map.`);
     sounds.ping();
     return true;
   }
 
   function cancel() {
     if (!job || job.step === 'fuse') return false;
-    say('Keikka peruttu.');
+    say('Job cancelled.');
     finish();
     return true;
   }
@@ -137,13 +137,13 @@ export function createJobs(scene, { person, clock }) {
         job.step = 'dropoff';
         job.timeLeft = job.time;
         setCarried(job.kind);
-        say(`${k.dropoff}${job.time ? ` – aikaa ${Math.round(job.time)} s` : ''}!`);
+        say(`${k.dropoff}${job.time ? ` – you have ${Math.round(job.time)} s` : ''}!`);
         sounds.ping();
       } else if (job.step === 'dropoff') {
         if (job.timeLeft !== null) {
           job.timeLeft -= dt;
           if (job.timeLeft <= 0) {
-            say(job.kind === 'pizza' ? 'Pizza jäähtyi – asiakas ei maksa.' : 'Myöhästyit – ostaja lähti. Ei rahaa.');
+            say(job.kind === 'pizza' ? 'The pizza went cold – the customer won\'t pay.' : 'Too late – the buyer left. No money.');
             sounds.fail();
             finish();
           }
@@ -156,11 +156,11 @@ export function createJobs(scene, { person, clock }) {
             setCarried(null);
             planted.position.set(job.to.x, 0.05, job.to.z);
             planted.visible = true;
-            say(`Laite viritetty! Häivy – ${FUSE} sekuntia!`);
+            say(`Device armed! Get away – ${FUSE} seconds!`);
             sounds.arm();
           } else {
             wallet.add(job.pay);
-            say(`${job.kind === 'pizza' ? 'Pizza perillä' : 'Paketti toimitettu'}! +${job.pay} €`);
+            say(`${job.kind === 'pizza' ? 'Pizza delivered' : 'Package delivered'}! +€${job.pay}`);
             sounds.cash();
             finish();
           }
@@ -174,10 +174,10 @@ export function createJobs(scene, { person, clock }) {
           const away = Math.hypot(focus.x - job.to.x, focus.z - job.to.z);
           if (away >= SAFE_DISTANCE) {
             wallet.add(job.pay);
-            say(`BOOM! Keikka hoidettu. +${job.pay} €`);
+            say(`BOOM! Job done. +€${job.pay}`);
             sounds.cash(0.9);
           } else {
-            say(`BOOM! Olit liian lähellä (${Math.round(away)} m) – ei palkkaa.`);
+            say(`BOOM! You were too close (${Math.round(away)} m) – no pay.`);
           }
           finish();
         }
@@ -403,7 +403,7 @@ function createTracker() {
         if (job.step === 'fuse') {
           html = `<div style="font-weight:700;color:${color}">${k.title}</div>
             <div style="font-size:22px;font-weight:800;margin-top:2px">💣 ${Math.max(0, job.fuse).toFixed(1)} s</div>
-            <div style="opacity:.8">Häivy vähintään ${SAFE_DISTANCE} m päähän!</div>`;
+            <div style="opacity:.8">Get at least ${SAFE_DISTANCE} m away!</div>`;
         } else {
           const t = job.step === 'pickup' ? job.from : job.to;
           const dx = t.x - focus.x;
@@ -411,7 +411,7 @@ function createTracker() {
           const d = Math.hypot(dx, dz);
           // Compass direction on the map: north is -z, up on the screen
           const dir = arrows[Math.round(((Math.atan2(dx, -dz) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8];
-          html = `<div style="font-weight:700;color:${color}">${k.title} · ${job.pay} €</div>
+          html = `<div style="font-weight:700;color:${color}">${k.title} · €${job.pay}</div>
             <div style="margin-top:2px">${job.step === 'pickup' ? k.pickup : k.dropoff}</div>
             <div style="opacity:.85;margin-top:2px">${dir} ${Math.round(d)} m${job.timeLeft !== null && job.step === 'dropoff'
               ? ` · <span style="color:${job.timeLeft < 10 ? '#ff6b5b' : '#fff'}">⏱ ${Math.ceil(job.timeLeft)} s</span>` : ''}</div>`;

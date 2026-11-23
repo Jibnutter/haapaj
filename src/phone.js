@@ -12,10 +12,10 @@ import { euro } from './shop.js';
 // deps: { wallet, clock (day/night state), jobs, player(): { x, z, yaw }, colliders }
 
 const PLACES = [
-  { x: -28, z: -10.5, label: 'Koti', icon: '🏠' },
+  { x: -28, z: -10.5, label: 'Home', icon: '🏠' },
   { x: -10, z: -23, label: 'S-market', icon: '🛒' },
-  { x: 31, z: -9.5, label: 'Pyöräkauppa', icon: '🛵' },
-  { x: 51, z: 51, label: 'Hyppyrit', icon: '⛰' },
+  { x: 31, z: -9.5, label: 'Bike shop', icon: '🛵' },
+  { x: 51, z: 51, label: 'Jumps', icon: '⛰' },
 ];
 
 export function createPhone({ wallet, clock, jobs, player, colliders }) {
@@ -68,13 +68,13 @@ export function createPhone({ wallet, clock, jobs, player, colliders }) {
     <div data-big-clock style="font-size:54px;font-weight:200;margin-top:28px;letter-spacing:1px"></div>
     <div data-day style="opacity:.8;margin-top:-2px"></div>
     <div style="display:flex;gap:22px;margin-top:46px">
-      ${appIcon('map', '🗺️', 'Kartta', 'linear-gradient(145deg,#4cc66a,#1f8a4a)', '1')}
-      ${appIcon('jobs', '💼', 'Keikat', 'linear-gradient(145deg,#ffb347,#e0602a)', '2')}
+      ${appIcon('map', '🗺️', 'Maps', 'linear-gradient(145deg,#4cc66a,#1f8a4a)', '1')}
+      ${appIcon('jobs', '💼', 'Jobs', 'linear-gradient(145deg,#ffb347,#e0602a)', '2')}
     </div>
     <div style="flex:1"></div>
     <div style="width:86%;margin-bottom:12px;padding:12px 14px;border-radius:18px;background:rgba(255,255,255,0.14);
       backdrop-filter:blur(8px);display:flex;justify-content:space-between;align-items:center">
-      <span style="opacity:.85">Saldo</span><b data-money style="font-size:20px"></b>
+      <span style="opacity:.85">Balance</span><b data-money style="font-size:20px"></b>
     </div>`;
   home.querySelectorAll('[data-app]').forEach((el) => (el.onclick = () => go(el.dataset.app)));
 
@@ -86,7 +86,7 @@ export function createPhone({ wallet, clock, jobs, player, colliders }) {
   Object.assign(mapCanvas.style, { width: '100%', flex: '1', minHeight: '0', display: 'block' });
   const mapBar = document.createElement('div');
   Object.assign(mapBar.style, { display: 'flex', gap: '8px', padding: '8px 10px', background: '#10161c', alignItems: 'center' });
-  mapBar.innerHTML = `${button('back', '‹ Koti')}<span style="flex:1;font-weight:700;text-align:center">Kartta</span>${button('zoom', '🔍')}`;
+  mapBar.innerHTML = `${button('back', '‹ Home')}<span style="flex:1;font-weight:700;text-align:center">Maps</span>${button('zoom', '🔍')}`;
   mapView.append(mapCanvas, mapBar);
   mapBar.querySelector('[data-btn=back]').onclick = () => go('home');
   mapBar.querySelector('[data-btn=zoom]').onclick = () => (zoomed = !zoomed);
@@ -97,7 +97,7 @@ export function createPhone({ wallet, clock, jobs, player, colliders }) {
   Object.assign(jobsList.style, { flex: '1', overflowY: 'auto', padding: '6px 12px 12px' });
   const jobsBar = document.createElement('div');
   Object.assign(jobsBar.style, { display: 'flex', padding: '8px 10px', background: '#10161c', alignItems: 'center' });
-  jobsBar.innerHTML = `${button('back', '‹ Koti')}<span style="flex:1;font-weight:700;text-align:center">Keikat</span><span style="width:52px"></span>`;
+  jobsBar.innerHTML = `${button('back', '‹ Home')}<span style="flex:1;font-weight:700;text-align:center">Jobs</span><span style="width:52px"></span>`;
   jobsBar.querySelector('[data-btn=back]').onclick = () => go('home');
   jobsView.append(jobsList, jobsBar);
   jobsList.addEventListener('click', (e) => {
@@ -227,23 +227,23 @@ export function createPhone({ wallet, clock, jobs, player, colliders }) {
     const hex = (c) => `#${c.toString(16).padStart(6, '0')}`;
     let html = '';
     if (job) {
-      const step = job.step === 'fuse' ? `💣 Räjähtää ${Math.max(0, job.fuse).toFixed(0)} s päästä!` : job.step === 'pickup' ? k[job.kind].pickup : k[job.kind].dropoff;
-      html += `<div style="font-size:12px;opacity:.6;margin-top:6px">KÄYNNISSÄ</div>` + card(`
+      const step = job.step === 'fuse' ? `💣 Blows in ${Math.max(0, job.fuse).toFixed(0)} s!` : job.step === 'pickup' ? k[job.kind].pickup : k[job.kind].dropoff;
+      html += `<div style="font-size:12px;opacity:.6;margin-top:6px">IN PROGRESS</div>` + card(`
         <div style="font-weight:700">${k[job.kind].title}</div>
         <div style="opacity:.85;margin-top:3px">${step}</div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
-          <b>${job.pay} €</b>${job.step === 'fuse' ? '' : `<span data-cancel style="${btnStyle('#3a3d45')}">Peru (C)</span>`}
+          <b>€${job.pay}</b>${job.step === 'fuse' ? '' : `<span data-cancel style="${btnStyle('#3a3d45')}">Cancel (C)</span>`}
         </div>`, hex(k[job.kind].color));
     }
-    html += `<div style="font-size:12px;opacity:.6;margin-top:14px">TARJOLLA</div>`;
+    html += `<div style="font-size:12px;opacity:.6;margin-top:14px">AVAILABLE</div>`;
     jobs.offers.forEach((o, i) => {
       const kind = k[o.kind];
       html += card(`
-        <div style="display:flex;justify-content:space-between"><b>${kind.title}</b><b style="color:#7ee08a">${o.pay} €</b></div>
+        <div style="display:flex;justify-content:space-between"><b>${kind.title}</b><b style="color:#7ee08a">€${o.pay}</b></div>
         <div style="font-size:12px;opacity:.75;margin-top:3px">${kind.blurb}</div>
         <div style="font-size:12px;opacity:.6;margin-top:5px">📍 ${(o.distance / 1000).toFixed(2)} km${o.time ? ` · ⏱ ${Math.round(o.time)} s` : ''}</div>
-        <div style="text-align:right;margin-top:8px">${job ? '<span style="font-size:12px;opacity:.5">Hoida ensin nykyinen keikka</span>'
-          : `<span data-take="${i}" style="${btnStyle(hex(kind.color))}">Ota keikka (${i + 1})</span>`}</div>`, hex(kind.color));
+        <div style="text-align:right;margin-top:8px">${job ? '<span style="font-size:12px;opacity:.5">Finish your current job first</span>'
+          : `<span data-take="${i}" style="${btnStyle(hex(kind.color))}">Take job (${i + 1})</span>`}</div>`, hex(kind.color));
     });
     if (html !== lastJobs) {
       jobsList.innerHTML = html;
@@ -259,7 +259,7 @@ export function createPhone({ wallet, clock, jobs, player, colliders }) {
     if (!open) return;
     if (app === 'home') {
       home.querySelector('[data-big-clock]').textContent = time;
-      home.querySelector('[data-day]').textContent = `Päivä ${clock.day} · Haapajärvi`;
+      home.querySelector('[data-day]').textContent = `Day ${clock.day} · Haapajärvi`;
       home.querySelector('[data-money]').textContent = euro(wallet.money);
     } else if (app === 'map') {
       drawMap();
