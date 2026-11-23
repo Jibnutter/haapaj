@@ -5,6 +5,9 @@ import { createPlayer } from './player.js';
 import { createDayNight } from './daynight.js';
 import { createPostProcessing } from './post.js';
 import { createTv } from './tv.js';
+import { createJobs } from './jobs.js';
+import { createPhone } from './phone.js';
+import { wallet } from './money.js';
 
 // Renderer
 // alpha: the canvas can be see-through where the TV screen is (tv.js)
@@ -29,6 +32,12 @@ world.apartment.camera = camera; // for pointing at things in the fridge
 world.apartment.person = player.person; // food is held in this person's hand
 const post = createPostProcessing(renderer, scene, camera);
 // The apartment TV plays "KEESH 3" by Keesh (YouTube)
+// Jobs (taken on the phone) and the phone itself (X)
+const jobs = createJobs(scene, { person: player.person, clock: dayNight.state });
+const phone = createPhone({
+  wallet, clock: dayNight.state, jobs, colliders: world.colliders,
+  player: () => ({ x: focus.x, z: focus.z, yaw: player.mode === 'riding' ? player.heading : player.person.rotation.y }),
+});
 const tv = createTv(renderer, scene, camera, {
   screen: world.apartment.tv.screen,
   videoId: '7AwrJuLR-Qk',
@@ -45,7 +54,7 @@ controls.minDistance = 3;
 controls.maxDistance = 30;
 controls.maxPolarAngle = Math.PI / 2 - 0.05; // don't go below the ground
 // Handle for poking at the game from the browser console while developing
-if (import.meta.env.DEV) window.haapaj = { scene, camera, controls, world, player, dayNight };
+if (import.meta.env.DEV) window.haapaj = { scene, camera, controls, world, player, dayNight, jobs, phone };
 const focus = player.getFocus(new THREE.Vector3());
 controls.target.copy(focus).setY(focus.y + CAMERA_TARGET_HEIGHT);
 camera.position.copy(focus).add(new THREE.Vector3(1, 4, 14)); // start behind, looking north at the bike shop
@@ -235,6 +244,8 @@ renderer.setAnimationLoop(() => {
   updateViewHint();
   updateClock();
   post.setNight(night);
+  jobs.update(dt, focus);
+  phone.update();
   post.render();
   tv.render();
 });

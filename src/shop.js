@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createPerson } from './person.js';
+import { wallet } from './money.js';
 
 // Shopping in the S-market. Single products stand on the shelf ledges; walk up to one
 // and press F to put it in your basket. Take the basket to the checkout, where the clerk
@@ -12,7 +13,6 @@ import { createPerson } from './person.js';
 //
 // smarket: from createSMarket (shelves, register, isInside). camera: for the cursor.
 
-const START_MONEY = 30; // € in your wallet each time the game starts
 const REACH = 1.15; // m from the person to a product they can take (by facing it)
 const POINT_REACH = 1.8; // m, how far away a product can be picked with the mouse
 const PAY_DISTANCE = 1.4; // m from the customer's spot at the checkout
@@ -96,7 +96,6 @@ export function createShop(scene, smarket, camera) {
   scene.add(clerk);
   const clerkCollider = { x: kx, z: kz, hw: 0.3, hd: 0.3, rot: 0 };
 
-  const wallet = { money: START_MONEY };
   const basket = []; // items in the basket, not paid: { mesh, product, home, homeRot }
   const bag = []; // product ids you have bought
   let target = null; // the product you'd take with F
@@ -246,7 +245,7 @@ export function createShop(scene, smarket, camera) {
     if (moving) belt.texture.offset.y -= (BELT_SPEED * dt) / 1.6 * belt.texture.repeat.y;
     // All done: pay
     if (!c.queue.length && !c.onBelt.length && !c.landing) {
-      wallet.money = Math.round((wallet.money - c.sum) * 100) / 100;
+      wallet.add(-c.sum);
       say(`Kassa: ${euro(c.sum)}, kiitos! Hyvää päivänjatkoa!`);
       ui.paid();
       checkout = null;
