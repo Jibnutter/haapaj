@@ -24,7 +24,9 @@ const MOON = C(0x9db4ff);
 // renderer: used to turn the sky into the scene's environment map (reflections and
 // soft light from the whole sky on every MeshStandardMaterial).
 export function createDayNight(scene, { sun, hemi }, renderer) {
-  const state = { hour: START_HOUR, day: 1, night: 0, fast: false };
+  // overcast: 0 clear .. 1 grey rainy sky (dimmer sun, closer haze); flash: lightning (0..1)
+  const state = { hour: START_HOUR, day: 1, night: 0, fast: false, overcast: 0, flash: 0 };
+  let envOvercast = 0;
 
   addEventListener('keydown', (e) => { if (e.code === 'KeyT') state.fast = true; });
   addEventListener('keyup', (e) => { if (e.code === 'KeyT') state.fast = false; });
@@ -110,8 +112,10 @@ export function createDayNight(scene, { sun, hemi }, renderer) {
   let envClock = 0;
   function updateEnvironment(dt) {
     envClock += dt;
-    if (envHour >= 0 && (Math.abs(state.hour - envHour) < 0.1 || envClock < 0.25)) return;
+    const changed = Math.abs(state.hour - envHour) >= 0.1 || Math.abs(state.overcast - envOvercast) > 0.04;
+    if (envHour >= 0 && (!changed || envClock < 0.25)) return;
     envHour = state.hour;
+    envOvercast = state.overcast;
     envClock = 0;
     const next = pmrem.fromScene(envScene, 0.04, 1, SKY_RADIUS * 2);
     envTarget?.dispose();
@@ -152,23 +156,34 @@ export function createDayNight(scene, { sun, hemi }, renderer) {
     // Sky and fog colors
     top.copy(SKY.nightTop).lerp(SKY.dayTop, day).lerp(SKY.sunsetTop, sunset * 0.45);
     horizon.copy(SKY.nightHorizon).lerp(SKY.dayHorizon, day).lerp(SKY.sunsetHorizon, sunset * 0.75);
+    // Overcast: a flat grey sky, a bit brighter toward the horizon, darker at night
+    const oc = state.overcast;
+    if (oc > 0) {
+      const grey = 0.12 + 0.5 * day;
+      top.lerp(tmp.setRGB(grey * 0.78, grey * 0.82, grey * 0.88), oc);
+      horizon.lerp(tmp.setRGB(grey * 1.05, grey * 1.08, grey * 1.12), oc);
+    }
+    if (state.flash > 0) { // lightning lights up the clouds
+      top.lerp(tmp.setRGB(0.85, 0.88, 1), state.flash * 0.8);
+      horizon.lerp(tmp.setRGB(0.9, 0.92, 1), state.flash * 0.8);
+    }
     skyUniforms.topColor.value.copy(top);
     skyUniforms.horizonColor.value.copy(horizon);
     skyUniforms.groundColor.value.set(0x05070a).lerp(tmp.set(0x3a4433), day);
     skyUniforms.sunDir.value.copy(sunDir);
     skyUniforms.moonDir.value.copy(moonDir);
     skyUniforms.sunColor.value.copy(SUN_LOW).lerp(SUN_HIGH, smoothstep(0, 0.4, elevation));
-    skyUniforms.sunVisible.value = smoothstep(-0.06, 0.02, elevation);
+    skyUniforms.sunVisible.value = smoothstep(-0.06, 0.02, elevation) * (1 - oc); // hidden behind clouds
     skyUniforms.moonVisible.value = state.night;
     scene.fog.color.copy(horizon);
-    scene.fog.near = 120 - state.night * 60;
-    scene.fog.far = 480 - state.night * 200;
+    scene.fog.near = (120 - state.night * 60) * (1 - 0.7 * oc);
+    scene.fog.far = (480 - state.night * 200) * (1 - 0.45 * oc);
     starMat.opacity = state.night;
     sky.position.copy(cameraPos);
     stars.position.copy(cameraPos);
 
     // The shadow-casting light is the sun by day and the (much dimmer) moon by night
-    const sunStrength = 3.2 * smoothstep(-0.04, 0.18, elevation);
+    const sunStrength = 3.2 * smoothstep(-0.04, 0.18, elevation) * (1 - 0.82 * oc);
     const moonStrength = 0.35 * state.night;
     const useSun = sunStrength >= moonStrength;
     const dir = useSun ? sunDir : moonDir;
@@ -180,7 +195,7 @@ export function createDayNight(scene, { sun, hemi }, renderer) {
     // Light from the whole sky: mostly the environment map now, the hemisphere light
     // just adds a bit of bounce from the ground
     updateEnvironment(dt);
-    hemi.intensity = 0.1 + 0.2 * day;
+    hemi.intensity = 0.1 + 0.2 * day + oc * 0.25 * day + state.flash * 2.5; // soft grey daylight under clouds, lightning
     hemi.color.copy(top).lerp(horizon, 0.5).lerp(SUN_HIGH, 0.3 * day);
     hemi.groundColor.set(0x1c2430).lerp(tmp.set(0x4a6b3a), day);
 

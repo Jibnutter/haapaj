@@ -8,6 +8,8 @@ import { createTv } from './tv.js';
 import { createJobs } from './jobs.js';
 import { createPhone } from './phone.js';
 import { wallet } from './money.js';
+import { createRain } from './rain.js';
+import { createStartScreen } from './startscreen.js';
 
 // Renderer
 // alpha: the canvas can be see-through where the TV screen is (tv.js)
@@ -191,8 +193,50 @@ const clock = new THREE.Clock();
 const before = new THREE.Vector3();
 const personPos = new THREE.Vector3();
 const delta = new THREE.Vector3();
+// ---- Start screen: the town in the rain, the camera slowly circling over it ----------
+const rain = createRain(scene);
+rain.set(1);
+dayNight.state.overcast = 1;
+let clearing = false; // after Play: the rain stops and the sky clears
+let menuAngle = 0.6;
+const menuCenter = new THREE.Vector3(-5, 6, -15);
+const start = createStartScreen({
+  clock: dayNight.state,
+  onPlay() {
+    rain.set(0);
+    clearing = true;
+    // Start on foot by the bike shop, looking north at it (first person picks this up)
+    player.getFocus(focus);
+    camera.fov = THIRD_PERSON_FOV;
+    camera.position.copy(focus).setY(focus.y + 1.7);
+    camera.lookAt(focus.x, focus.y + 1.6, focus.z - 10);
+  },
+});
+function updateMenu(dt) {
+  menuAngle += dt * 0.035;
+  camera.position.set(menuCenter.x + Math.sin(menuAngle) * 105, 30 + Math.sin(menuAngle * 0.7) * 6, menuCenter.z + Math.cos(menuAngle) * 105);
+  camera.lookAt(menuCenter);
+  start.update(dt);
+  const night = dayNight.update(dt, menuCenter, camera.position);
+  world.town.setNight(night);
+  world.town.updateLights(dt, menuCenter);
+  rain.update(dt, camera.position);
+  post.setNight(night);
+  post.render();
+}
+
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
+  if (start.open) {
+    updateMenu(dt);
+    return;
+  }
+  start.update(dt);
+  if (clearing) {
+    dayNight.state.overcast = Math.max(0, dayNight.state.overcast - dt / 4);
+    if (dayNight.state.overcast === 0 && rain.amount < 0.01) clearing = false;
+  }
+  rain.update(dt, camera.position);
 
   player.getFocus(before);
   player.update(dt);
