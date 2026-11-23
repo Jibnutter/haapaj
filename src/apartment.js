@@ -11,6 +11,8 @@ import { productMesh, productName } from './shop.js';
 //   living room (west) sofa, TV, rug  |  kitchen (east): fridge, counter, stove, sink, table
 //   front door (south)
 //
+// The TV plays a video (tv.js) while you're home; F next to it switches it off and on.
+//
 // The fridge: walk up to it and press F. If you're carrying shopping (from the S-market),
 // it all goes in the fridge, where it stands on the shelves; otherwise F opens or closes
 // the door. What's in the fridge is saved between visits (localStorage).
@@ -165,6 +167,9 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
   screen.rotation.y = -Math.PI / 2;
   screen.position.set(x0 + 4.585, 0.86, sz);
   group.add(screen);
+  const tvFront = { x: x0 + 3.9, z: sz }; // where you stand to switch it on or off
+  let tvOn = true;
+  let nearTv = false;
 
   // Bedroom: bed, wardrobe, a small rug
   const bedX = x1 - 1.4;
@@ -278,6 +283,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     // Fridge door and its light
     const p = person.position;
     nearFridge = walking && Math.hypot(p.x - fridgeFront.x, p.z - fridgeFront.z) < FRIDGE_REACH;
+    nearTv = walking && !nearFridge && Math.hypot(p.x - tvFront.x, p.z - tvFront.z) < 1.3;
     if (!nearFridge) fridgeOpen = false;
     openAmount += ((fridgeOpen ? 1 : 0) - openAmount) * Math.min(1, dt * 6);
     doorHinge.rotation.y = -openAmount * 1.9; // swings out into the room
@@ -286,6 +292,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
 
     messageTime = Math.max(0, messageTime - dt);
     let prompt = '';
+    if (nearTv) prompt = tvOn ? 'F – sammuta TV' : 'F – avaa TV';
     if (nearFridge) {
       if (bag.length) prompt = `F – laita ostokset jääkaappiin (${bag.length})`;
       else prompt = fridgeOpen ? 'F – sulje jääkaappi' : 'F – avaa jääkaappi';
@@ -299,6 +306,10 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
 
   // F at the fridge. Returns true if used.
   function interact(bag) {
+    if (nearTv) {
+      tvOn = !tvOn;
+      return true;
+    }
     if (!nearFridge) return false;
     if (bag.length) {
       const n = bag.length;
@@ -314,7 +325,10 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     return true;
   }
 
-  return { colliders, update, interact, isInside, get stock() { return stock; } };
+  return {
+    colliders, update, interact, isInside, group, get stock() { return stock; },
+    tv: { screen, get on() { return tvOn; } },
+  };
 }
 
 function loadFridge() {

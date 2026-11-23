@@ -85,7 +85,7 @@ export function createWorld(scene) {
   const town = createTown(scene);
   const colliders = [...special, ...town.colliders];
 
-  return { sun, hemi, colliders, heightAt, surfaceAt, town, garage, smarket, apartment };
+  return { sun, hemi, colliders, heightAt, surfaceAt, town, garage, smarket, apartment, apartmentHide: [squareTop.group] };
 }
 
 // Tyre grip (friction coefficient) and rolling resistance of the ground at a point

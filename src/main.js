@@ -4,9 +4,11 @@ import { createWorld } from './world.js';
 import { createPlayer } from './player.js';
 import { createDayNight } from './daynight.js';
 import { createPostProcessing } from './post.js';
+import { createTv } from './tv.js';
 
 // Renderer
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+// alpha: the canvas can be see-through where the TV screen is (tv.js)
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
@@ -23,6 +25,13 @@ const world = createWorld(scene);
 const player = createPlayer(scene, camera, world);
 const dayNight = createDayNight(scene, world, renderer);
 const post = createPostProcessing(renderer, scene, camera);
+// The apartment TV plays "KEESH 3" by Keesh (YouTube)
+const tv = createTv(renderer, scene, camera, {
+  screen: world.apartment.tv.screen,
+  videoId: '7AwrJuLR-Qk',
+  occluders: [world.apartment.group, ...world.apartmentHide, player.person, player.bike.object],
+  isOn: () => world.apartment.tv.on && world.apartment.isInside(focus),
+});
 
 // Third-person camera: orbit around the player with the mouse
 const CAMERA_TARGET_HEIGHT = 1.4;
@@ -154,6 +163,7 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   post.setSize(window.innerWidth, window.innerHeight);
+  tv.setSize(window.innerWidth, window.innerHeight);
 });
 
 // Game loop
@@ -223,4 +233,5 @@ renderer.setAnimationLoop(() => {
   updateClock();
   post.setNight(night);
   post.render();
+  tv.render();
 });
