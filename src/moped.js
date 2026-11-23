@@ -437,8 +437,20 @@ export function createMoped(world) {
 
   placeAt(0, 0, 0);
 
+  // World positions of the handlebar grips and footpegs, [left, right], for the rider's
+  // hands and feet
+  const grips = [new THREE.Vector3(), new THREE.Vector3()];
+  const pegs = [new THREE.Vector3(), new THREE.Vector3()];
+  function riderTargets() {
+    rig.steer.updateWorldMatrix(true, false);
+    rig.root.updateWorldMatrix(true, false);
+    grips.forEach((g, i) => rig.steer.localToWorld(g.copy(rig.grips[i])));
+    pegs.forEach((p, i) => rig.root.localToWorld(p.copy(rig.pegs[i])));
+    return { grips, pegs };
+  }
+
   return {
-    object: moped, seat, riderPose, state, update, placeAt, setNight, setBike,
+    object: moped, seat, riderPose, state, update, placeAt, setNight, setBike, riderTargets,
     get bike() { return spec; },
     get velocity() {
       const { fx, fz } = heading();

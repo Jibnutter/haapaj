@@ -39,6 +39,9 @@ const MODELS = {
     supermoto: { hide: ['Cylinder007_18', 'Cylinder005_9'] },
     seat: { up: 0.06, fwd: -0.22 },
     riderPose: { legs: -0.55, arms: -1.05, spread: 0.18 },
+    // Where the rider's hands and feet go (m, body frame; side = out from the middle)
+    grips: { side: 0.36, up: 1.145, fwd: 0.52 },
+    pegs: { side: 0.2, up: 0.36, fwd: -0.08 },
     headlight: { up: 1.01, fwd: 0.59 },
   },
 
@@ -64,6 +67,8 @@ const MODELS = {
     exhaust: false,
     seat: { up: 0.12, fwd: -0.47 },
     riderPose: { legs: -0.75, arms: -0.95, spread: 0.2 },
+    grips: { side: 0.33, up: 1.22, fwd: 0.36 },
+    pegs: { side: 0.15, up: 0.32, fwd: 0.08 }, // on the floorboard
     headlight: { up: 1.08, fwd: 0.54 },
   },
 };
@@ -100,6 +105,13 @@ export function createRig(name, onLoad) {
     exhaust: def.exhaust,
     seat: def.seat,
     riderPose: def.riderPose,
+    // Handlebar grips in the steering frame (they turn with the bars), footpegs in the body
+    // frame; both [left (-x), right (+x)]
+    grips: [-1, 1].map((s) => {
+      steerAxis.updateMatrix();
+      return new THREE.Vector3(s * def.grips.side, def.grips.up, def.grips.fwd).applyMatrix4(steerAxis.matrix.clone().invert());
+    }),
+    pegs: [-1, 1].map((s) => new THREE.Vector3(s * def.pegs.side, def.pegs.up, def.pegs.fwd)),
     paintMaterial: null,
     // Headlight position and aim in the steering frame
     headlight: toSteer(def.headlight.up - WHEEL_RADIUS, def.headlight.fwd - wheelbase / 2, def.rake),

@@ -185,9 +185,11 @@ export function createPlayer(scene, camera, world) {
   let riderLean = 0;
   function updateRider(dt, lean) {
     riderLean += (lean - riderLean) * (1 - Math.exp(-dt * 10));
-    person.position.set(0, 0, riderLean * 0.18);
-    person.rotation.x = riderLean * 0.35;
-    person.userData.animate(dt, 0, bike.riderPose);
+    person.position.set(0, 0, riderLean * 0.12);
+    person.rotation.x = 0;
+    // Hands always on the grips and feet on the pegs; leaning forward bends the back more
+    const { grips, pegs } = bike.riderTargets();
+    person.userData.animate(dt, 0, { grips, pegs, lean: riderLean * 0.3 });
   }
 
   // Tumble through the air, then slide to a stop lying on the ground
