@@ -59,17 +59,20 @@ const focus = player.getFocus(new THREE.Vector3());
 controls.target.copy(focus).setY(focus.y + CAMERA_TARGET_HEIGHT);
 camera.position.copy(focus).add(new THREE.Vector3(1, 4, 14)); // start behind, looking north at the bike shop
 
-// ---- First person (toggle with V) ------------------------------------------------
-// Walking: the mouse aims the view (click to capture the mouse, Esc to release).
-// Riding: helmet cam that moves with the bike; the mouse glances around and the view
-// drifts back to straight ahead when you stop moving the mouse.
-// During a crash the view switches to third person until you're back on the bike.
+// ---- First person / third person -----------------------------------------------------
+// On foot (walking, sitting, lying) the view is always first person: the mouse aims the
+// view (click to capture the mouse, Esc to release).
+// On the moped, V switches between first person (a helmet cam that moves with the bike;
+// the mouse glances around and the view drifts back to straight ahead) and third person
+// (an orbit camera behind the bike). During a crash the view is third person until
+// you're back on the bike.
 const MOUSE_SENSITIVITY = 0.0025;
 const FIRST_PERSON_FOV = 75;
 const THIRD_PERSON_FOV = 60;
 const GARAGE_FOV = 55;
 const RIDING_LOOK_DOWN = 0.3; // rad, riders look a bit down the track, which also shows the bars
-let firstPerson = false;
+let ridingFirstPerson = false; // your choice for the moped (V)
+let firstPerson = false; // what the camera is doing right now
 const look = { yaw: 0, pitch: 0, lastMove: 0 }; // walking: absolute; riding: offset from the bike
 let lastMode = player.mode;
 let usingOrbit = true;
@@ -86,6 +89,8 @@ function cameraYaw() {
   camera.getWorldDirection(dir);
   return Math.atan2(-dir.x, -dir.z);
 }
+
+const onFoot = () => player.mode === 'walking' || player.mode === 'sitting';
 
 function setFirstPerson(on) {
   firstPerson = on;
@@ -111,7 +116,8 @@ function placeOrbitCamera(yaw = cameraYaw()) {
 }
 
 addEventListener('keydown', (e) => {
-  if (e.code === 'KeyV' && !e.repeat) setFirstPerson(!firstPerson);
+  // V only changes the view on the moped; on foot it's always first person
+  if (e.code === 'KeyV' && !e.repeat && !onFoot()) ridingFirstPerson = !ridingFirstPerson;
 });
 renderer.domElement.addEventListener('click', () => {
   if (firstPerson && !document.pointerLockElement) renderer.domElement.requestPointerLock();
@@ -150,9 +156,10 @@ Object.assign(viewHint.style, {
 document.body.appendChild(viewHint);
 function updateViewHint() {
   const locked = document.pointerLockElement === renderer.domElement;
-  viewHint.textContent = (!firstPerson ? 'V – first person'
-    : locked ? 'V – third person · Esc – free mouse' : 'V – third person · click to look around')
-    + ' · hold T – fast-forward time';
+  const mouse = locked ? 'Esc – free mouse' : 'click to look around';
+  viewHint.textContent = (onFoot() ? mouse
+    : !firstPerson ? 'V – first person' : `V – third person · ${mouse}`)
+    + ' · X – phone · hold T – fast-forward time';
 }
 
 // Clock in the top-right corner
@@ -189,6 +196,9 @@ renderer.setAnimationLoop(() => {
   player.update(dt);
   player.getFocus(focus);
 
+  // First person on foot; on the moped whatever you chose with V
+  const wantFirst = onFoot() || ridingFirstPerson;
+  if (wantFirst !== firstPerson) setFirstPerson(wantFirst);
   // Getting on/off the bike changes what the first-person look angles mean
   if (player.mode !== lastMode) {
     if (firstPerson) resetLook();
