@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createFiddyEngine } from './engine-model.js';
+import { createSpokedWheel } from './wheel-model.js';
 
 // The 3D models a moped can look like, and how to rig each one: which parts spin with
 // the wheels and which turn with the handlebars, where the rider sits and where the
@@ -33,6 +34,9 @@ const MODELS = {
     // m, body frame: up from the ground, forward from the middle between the wheels.
     // engine: where the 50cc engine block sits, in the empty triangle of the frame
     engine: { up: 0.46, fwd: -0.04, scale: 1.1 },
+    // Supermoto wheels with spokes replace the model's solid wheels (its tyre parts are
+    // hidden; the axles stay)
+    supermoto: { hide: ['Cylinder007_18', 'Cylinder005_9'] },
     seat: { up: 0.06, fwd: -0.22 },
     riderPose: { legs: -0.55, arms: -1.05, spread: 0.18 },
     headlight: { up: 1.01, fwd: 0.59 },
@@ -137,6 +141,14 @@ export function createRig(name, onLoad) {
     move(parts.steering, steer);
     move(parts.frontWheel, frontSpin);
     move(parts.rearWheel, rearSpin);
+    if (def.supermoto) {
+      for (const partName of def.supermoto.hide) {
+        const node = root.getObjectByName(partName); // moved out of the model into the spin pivots by now
+        if (node) node.visible = false;
+      }
+      frontSpin.add(createSpokedWheel({ radius: WHEEL_RADIUS, width: 0.1, disc: 0.13, discSide: -1 }));
+      rearSpin.add(createSpokedWheel({ radius: WHEEL_RADIUS, width: 0.125, disc: 0.1, discSide: 1, sprocket: 0.1 }));
+    }
     onLoad?.(rig);
   }, undefined, (err) => console.error(`Could not load ${name} model`, err));
 
