@@ -20,8 +20,10 @@ const SUN_LOW = C(0xffa860);
 const SUN_HIGH = C(0xfff5e8);
 const MOON = C(0x9db4ff);
 
-// sun, hemi: the world's DirectionalLight (casts shadows) and HemisphereLight
-export function createDayNight(scene, { sun, hemi }) {
+// sun, hemi: the world's DirectionalLight (casts shadows) and HemisphereLight.
+// renderer: used to turn the sky into the scene's environment map (reflections and
+// soft light from the whole sky on every MeshStandardMaterial).
+export function createDayNight(scene, { sun, hemi }, renderer) {
   const state = { hour: START_HOUR, day: 1, night: 0, fast: false };
 
   addEventListener('keydown', (e) => { if (e.code === 'KeyT') state.fast = true; });
@@ -32,11 +34,13 @@ export function createDayNight(scene, { sun, hemi }) {
   const skyUniforms = {
     topColor: { value: new THREE.Color() },
     horizonColor: { value: new THREE.Color() },
+    groundColor: { value: new THREE.Color() },
     sunDir: { value: new THREE.Vector3() },
     moonDir: { value: new THREE.Vector3() },
     sunColor: { value: new THREE.Color() },
     sunVisible: { value: 1 },
     moonVisible: { value: 0 },
+    desaturate: { value: 0 },
   };
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(SKY_RADIUS, 32, 16),
@@ -52,18 +56,19 @@ export function createDayNight(scene, { sun, hemi }) {
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }`,
       fragmentShader: /* glsl */ `
-        uniform vec3 topColor, horizonColor, sunDir, moonDir, sunColor;
-        uniform float sunVisible, moonVisible;
+        uniform vec3 topColor, horizonColor, groundColor, sunDir, moonDir, sunColor;
+        uniform float sunVisible, moonVisible, desaturate;
         varying vec3 vDir;
         void main() {
           vec3 d = normalize(vDir);
           float up = clamp(d.y, 0.0, 1.0);
           vec3 col = mix(horizonColor, topColor, pow(up, 0.55));
-          if (d.y < 0.0) col = horizonColor * 0.85;
+          if (d.y < 0.0) col = mix(horizonColor * 0.85, groundColor, smoothstep(0.0, 0.2, -d.y));
           float s = max(dot(d, sunDir), 0.0);
           col += sunColor * sunVisible * (pow(s, 900.0) * 6.0 + pow(s, 12.0) * 0.35);
           float m = max(dot(d, moonDir), 0.0);
           col += vec3(0.85, 0.9, 1.0) * moonVisible * (pow(m, 2500.0) * 3.0 + pow(m, 40.0) * 0.05);
+          col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))), desaturate);
           gl_FragColor = vec4(col, 1.0);
           #include <colorspace_fragment>
         }`,
@@ -90,6 +95,30 @@ export function createDayNight(scene, { sun, hemi }) {
   const stars = new THREE.Points(starGeo, starMat);
   stars.frustumCulled = false;
   scene.add(stars);
+
+  // Environment map: the same sky, rendered into a blurred cube map now and then (often
+  // enough to follow sunsets, rarely enough to cost nothing)
+  // Its colors are toned down, like daylight bounced off streets and walls, so shade isn't
+  // too blue.
+  const envScene = new THREE.Scene();
+  const envMaterial = sky.material.clone();
+  envMaterial.uniforms = { ...skyUniforms, desaturate: { value: 0.55 } };
+  envScene.add(new THREE.Mesh(new THREE.SphereGeometry(SKY_RADIUS, 32, 16), envMaterial));
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  let envTarget = null;
+  let envHour = -1;
+  let envClock = 0;
+  function updateEnvironment(dt) {
+    envClock += dt;
+    if (envHour >= 0 && (Math.abs(state.hour - envHour) < 0.1 || envClock < 0.25)) return;
+    envHour = state.hour;
+    envClock = 0;
+    const next = pmrem.fromScene(envScene, 0.04, 1, SKY_RADIUS * 2);
+    envTarget?.dispose();
+    envTarget = next;
+    scene.environment = envTarget.texture;
+    scene.environmentIntensity = 0.45;
+  }
 
   scene.fog = new THREE.Fog(0xffffff, 120, 480);
   scene.background = null;
@@ -125,6 +154,7 @@ export function createDayNight(scene, { sun, hemi }) {
     horizon.copy(SKY.nightHorizon).lerp(SKY.dayHorizon, day).lerp(SKY.sunsetHorizon, sunset * 0.75);
     skyUniforms.topColor.value.copy(top);
     skyUniforms.horizonColor.value.copy(horizon);
+    skyUniforms.groundColor.value.set(0x05070a).lerp(tmp.set(0x3a4433), day);
     skyUniforms.sunDir.value.copy(sunDir);
     skyUniforms.moonDir.value.copy(moonDir);
     skyUniforms.sunColor.value.copy(SUN_LOW).lerp(SUN_HIGH, smoothstep(0, 0.4, elevation));
@@ -138,7 +168,7 @@ export function createDayNight(scene, { sun, hemi }) {
     stars.position.copy(cameraPos);
 
     // The shadow-casting light is the sun by day and the (much dimmer) moon by night
-    const sunStrength = 2.3 * smoothstep(-0.04, 0.18, elevation);
+    const sunStrength = 3.2 * smoothstep(-0.04, 0.18, elevation);
     const moonStrength = 0.35 * state.night;
     const useSun = sunStrength >= moonStrength;
     const dir = useSun ? sunDir : moonDir;
@@ -147,8 +177,10 @@ export function createDayNight(scene, { sun, hemi }) {
     sun.target.position.copy(focus);
     sun.position.copy(focus).addScaledVector(dir, SHADOW_DISTANCE);
 
-    // Light from the whole sky
-    hemi.intensity = 0.22 + 0.68 * day;
+    // Light from the whole sky: mostly the environment map now, the hemisphere light
+    // just adds a bit of bounce from the ground
+    updateEnvironment(dt);
+    hemi.intensity = 0.1 + 0.2 * day;
     hemi.color.copy(top).lerp(horizon, 0.5).lerp(SUN_HIGH, 0.3 * day);
     hemi.groundColor.set(0x1c2430).lerp(tmp.set(0x4a6b3a), day);
 

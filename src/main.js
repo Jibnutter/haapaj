@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createWorld } from './world.js';
 import { createPlayer } from './player.js';
 import { createDayNight } from './daynight.js';
+import { createPostProcessing } from './post.js';
 
 // Renderer
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -10,6 +11,9 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Filmic tone mapping (applied at the end of post-processing) for natural-looking light
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.9;
 document.body.appendChild(renderer.domElement);
 
 // Scene + camera
@@ -17,7 +21,8 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.05, 2000);
 const world = createWorld(scene);
 const player = createPlayer(scene, camera, world);
-const dayNight = createDayNight(scene, world);
+const dayNight = createDayNight(scene, world, renderer);
+const post = createPostProcessing(renderer, scene, camera);
 
 // Third-person camera: orbit around the player with the mouse
 const CAMERA_TARGET_HEIGHT = 1.4;
@@ -28,7 +33,7 @@ controls.minDistance = 3;
 controls.maxDistance = 30;
 controls.maxPolarAngle = Math.PI / 2 - 0.05; // don't go below the ground
 // Handle for poking at the game from the browser console while developing
-if (import.meta.env.DEV) window.haapaj = { scene, camera, controls, world, player };
+if (import.meta.env.DEV) window.haapaj = { scene, camera, controls, world, player, dayNight };
 const focus = player.getFocus(new THREE.Vector3());
 controls.target.copy(focus).setY(focus.y + CAMERA_TARGET_HEIGHT);
 camera.position.copy(focus).add(new THREE.Vector3(1, 4, 14)); // start behind, looking north at the bike shop
@@ -148,6 +153,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  post.setSize(window.innerWidth, window.innerHeight);
 });
 
 // Game loop
@@ -213,5 +219,6 @@ renderer.setAnimationLoop(() => {
 
   updateViewHint();
   updateClock();
-  renderer.render(scene, camera);
+  post.setNight(night);
+  post.render();
 });

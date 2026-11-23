@@ -92,27 +92,55 @@ function placeOnSide(mesh, side, width, depth, out) {
   }
 }
 
-// Wall texture: one window per tile, repeated to fit a wall of the given size
+// Wall texture: one window per tile, repeated to fit a wall of the given size. A matching
+// roughness map makes the glass glossy (it reflects the sky) and the plaster matte.
 function wallMaterial(wall, glass, length, height) {
-  const size = 64;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = wall;
-  ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = 'rgba(0,0,0,0.12)'; // frame
-  ctx.fillRect(16, 18, 32, 30);
-  ctx.fillStyle = glass;
-  ctx.fillRect(18, 20, 28, 26);
-  ctx.fillStyle = 'rgba(255,255,255,0.15)'; // reflection
-  ctx.fillRect(18, 20, 28, 8);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  tex.repeat.set(Math.max(1, Math.round(length / WINDOW_SPACING)), Math.max(1, Math.round(height / FLOOR_HEIGHT)));
-  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 });
+  const size = 128;
+  const k = size / 64;
+  const tile = (draw) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    draw(canvas.getContext('2d'));
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 8;
+    tex.repeat.set(Math.max(1, Math.round(length / WINDOW_SPACING)), Math.max(1, Math.round(height / FLOOR_HEIGHT)));
+    return tex;
+  };
+  const map = tile((ctx) => {
+    ctx.fillStyle = wall;
+    ctx.fillRect(0, 0, size, size);
+    for (let n = 0; n < 900; n++) { // plaster grain
+      ctx.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)';
+      ctx.fillRect(Math.random() * size, Math.random() * size, 1.5, 1.5);
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.16)'; // reveal shadow
+    ctx.fillRect(15 * k, 17 * k, 34 * k, 32 * k);
+    ctx.fillStyle = '#e9e7e2'; // frame
+    ctx.fillRect(16.5 * k, 18.5 * k, 31 * k, 29 * k);
+    const g = ctx.createLinearGradient(0, 20 * k, 0, 46 * k);
+    g.addColorStop(0, '#7a8c9c');
+    g.addColorStop(0.55, glass);
+    g.addColorStop(1, '#222c36');
+    ctx.fillStyle = g;
+    ctx.fillRect(18 * k, 20 * k, 28 * k, 26 * k);
+    ctx.fillStyle = '#e9e7e2'; // mullion
+    ctx.fillRect(31.25 * k, 20 * k, 1.5 * k, 26 * k);
+    ctx.fillStyle = '#9a9894'; // sill
+    ctx.fillRect(15 * k, 47.5 * k, 34 * k, 2 * k);
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fillRect(15 * k, 49.5 * k, 34 * k, 1.5 * k);
+  });
+  map.colorSpace = THREE.SRGBColorSpace;
+  const roughnessMap = tile((ctx) => {
+    ctx.fillStyle = '#e6e6e6';
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = '#7a7a7a';
+    ctx.fillRect(16.5 * k, 18.5 * k, 31 * k, 29 * k);
+    ctx.fillStyle = '#141414';
+    ctx.fillRect(18 * k, 20 * k, 28 * k, 26 * k);
+  });
+  return new THREE.MeshStandardMaterial({ map, roughnessMap, roughness: 1 });
 }
 
 // "BIKE SHOP" sign in the style of the sketch: blue BIKE, black SHOP
@@ -312,19 +340,32 @@ export function createSMarket(scene, { x0, x1, z0, z1, height = 3.5, wall = '#d9
   // Back wall lining, over the windowed wall of the building behind it
   box(0.05, height, z1 - z0 - 2 * T, x0 + 0.025, height / 2, zc, white);
 
-  // Shop front: white panels with shop windows either side of the doorway, and a
-  // header over it
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0xbfd9e6, emissive: 0xfff3d6, emissiveIntensity: 0.25, roughness: 0.1, metalness: 0.3,
+  // Shop front: big clear windows either side of the doorway, set in white panels (a sill
+  // below, a header above and posts at the ends), and a header over the doorway. The glass
+  // is see-through, with reflections of the street.
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff, roughness: 0.02, metalness: 0, transmission: 1, thickness: 0.02, ior: 1.5,
+    specularIntensity: 1, envMapIntensity: 1.2,
   });
   const fx = x1 - F / 2;
+  const sill = 0.4;
+  const top = 2.6;
+  const post = 0.5;
   const panel = (za, zb) => {
     const len = zb - za;
     const mz = (za + zb) / 2;
-    box(F, height, len, fx, height / 2, mz, white, true);
-    box(0.06, 2.2, len - 1.2, x1 + 0.03, 1.45, mz, glassMat);
-    box(0.1, 0.1, len - 1, x1 + 0.05, 0.3, mz, frame);
-    box(0.1, 0.1, len - 1, x1 + 0.05, 2.6, mz, frame);
+    box(F, sill, len, fx, sill / 2, mz, white);
+    box(F, height - top, len, fx, (height + top) / 2, mz, white);
+    box(F, top - sill, post, fx, (sill + top) / 2, za + post / 2, white);
+    box(F, top - sill, post, fx, (sill + top) / 2, zb - post / 2, white);
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(0.03, top - sill, len - 2 * post), glassMat);
+    pane.position.set(fx, (sill + top) / 2, mz);
+    group.add(pane);
+    // Thin dark frame around the glass, and a mullion in the middle
+    box(0.08, 0.06, len - 2 * post, x1 + 0.01, sill + 0.03, mz, frame);
+    box(0.08, 0.06, len - 2 * post, x1 + 0.01, top - 0.03, mz, frame);
+    box(0.08, top - sill, 0.06, x1 + 0.01, (sill + top) / 2, mz, frame);
+    colliders.push({ x: fx, z: mz, hw: F / 2, hd: len / 2, rot: 0 }); // the glass is solid
   };
   panel(z0 + T, zc - door / 2);
   panel(zc + door / 2, z1 - T);
@@ -332,7 +373,11 @@ export function createSMarket(scene, { x0, x1, z0, z1, height = 3.5, wall = '#d9
   box(0.15, 0.15, door + 0.2, x1 + 0.02, doorHeight, zc, frame);
   for (const s of [-1, 1]) box(0.15, doorHeight, 0.15, x1 + 0.02, doorHeight / 2, zc + s * (door / 2 + 0.05), frame);
   // The sliding glass doors, slid open behind the panels
-  for (const s of [-1, 1]) box(0.05, 2.4, door / 2, x1 - F - 0.1, 1.2, zc + s * (door * 0.75), glassMat);
+  for (const s of [-1, 1]) {
+    const slide = new THREE.Mesh(new THREE.BoxGeometry(0.03, 2.4, door / 2), glassMat);
+    slide.position.set(x1 - F - 0.1, 1.2, zc + s * (door * 0.75));
+    group.add(slide);
+  }
 
   // Navy sign band along the top, with the logo over the door
   const navy = plain(0x054373, { roughness: 0.6 });
@@ -366,7 +411,7 @@ export function createSMarket(scene, { x0, x1, z0, z1, height = 3.5, wall = '#d9
     for (const dz of [-6, 0, 6]) lightPanels.push(box(1.2, 0.05, 0.4, x, height - 0.12, zc + dz, lightPanel));
   }
   for (const dz of [-5, 5]) {
-    const lamp = new THREE.PointLight(0xfff6e8, 14, 14, 1.3);
+    const lamp = new THREE.PointLight(0xfff6e8, 6, 14, 1.3);
     lamp.position.set((x0 + x1) / 2, height - 0.4, zc + dz);
     group.add(lamp);
   }

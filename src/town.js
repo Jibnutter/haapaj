@@ -106,8 +106,9 @@ export function createTown(scene) {
     emissiveMap: windowMaps.lit,
     emissive: 0xffffff,
     emissiveIntensity: 0,
+    roughnessMap: windowMaps.rough,
     vertexColors: true,
-    roughness: 0.85,
+    roughness: 1,
   });
   const wallMesh = new THREE.Mesh(mergeGeometries(walls), wallMaterial);
   wallMesh.castShadow = true;
@@ -196,21 +197,72 @@ function createWindowTextures(random) {
   };
   const windowRect = (i, j) => [i * cell + cell * 0.25, j * cell + cell * 0.28, cell * 0.5, cell * 0.46];
 
+  // Each window: glass with a different tint and maybe curtains, a frame, a sill
+  const glassTints = ['#6f8496', '#7a8c9c', '#647a8c', '#8496a5', '#5d7183'];
+  const looks = [];
+  for (let i = 0; i < TILE_WINDOWS * TILE_WINDOWS; i++) {
+    looks.push({ tint: glassTints[Math.floor(random() * glassTints.length)], curtain: random() < 0.35, blind: random() < 0.2 });
+  }
   const map = make((ctx) => {
-    ctx.fillStyle = '#ffffff';
+    // Plaster: white (tinted per building by vertex colors) with fine grain and faint streaks
+    ctx.fillStyle = '#f4f4f2';
+    ctx.fillRect(0, 0, size, size);
+    for (let n = 0; n < 9000; n++) {
+      const v = 200 + Math.floor(random() * 55);
+      ctx.fillStyle = `rgba(${v},${v},${v - 6},0.35)`;
+      ctx.fillRect(random() * size, random() * size, 1.5, 1.5);
+    }
+    for (let n = 0; n < 40; n++) {
+      ctx.fillStyle = `rgba(90,85,80,${0.02 + random() * 0.03})`;
+      ctx.fillRect(random() * size, random() * size, 1 + random() * 3, 20 + random() * 60);
+    }
+    for (let i = 0; i < TILE_WINDOWS; i++) {
+      for (let j = 0; j < TILE_WINDOWS; j++) {
+        const [x, y, w, h] = windowRect(i, j);
+        const look = looks[i * TILE_WINDOWS + j];
+        ctx.fillStyle = 'rgba(0,0,0,0.18)'; // reveal shadow around the opening
+        ctx.fillRect(x - 4, y - 4, w + 8, h + 8);
+        ctx.fillStyle = '#e9e7e2'; // frame
+        ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+        const g = ctx.createLinearGradient(0, y, 0, y + h);
+        g.addColorStop(0, look.tint);
+        g.addColorStop(0.55, '#3b4a58');
+        g.addColorStop(1, '#222c36');
+        ctx.fillStyle = g;
+        ctx.fillRect(x, y, w, h);
+        if (look.curtain) {
+          ctx.fillStyle = 'rgba(214,200,170,0.75)';
+          ctx.fillRect(x, y, w * 0.22, h);
+          ctx.fillRect(x + w * 0.78, y, w * 0.22, h);
+        }
+        if (look.blind) {
+          ctx.fillStyle = 'rgba(225,222,212,0.85)';
+          ctx.fillRect(x, y, w, h * (0.3 + random() * 0.4));
+        }
+        ctx.fillStyle = '#e9e7e2'; // mullion
+        ctx.fillRect(x + w / 2 - 1.5, y, 3, h);
+        ctx.fillStyle = '#9a9894'; // sill with a shadow under it
+        ctx.fillRect(x - 5, y + h + 2, w + 10, 4);
+        ctx.fillStyle = 'rgba(0,0,0,0.12)';
+        ctx.fillRect(x - 5, y + h + 6, w + 10, 3);
+      }
+    }
+  });
+  // Roughness (green channel): glossy glass, matte plaster
+  const rough = make((ctx) => {
+    ctx.fillStyle = '#e6e6e6';
     ctx.fillRect(0, 0, size, size);
     for (let i = 0; i < TILE_WINDOWS; i++) {
       for (let j = 0; j < TILE_WINDOWS; j++) {
         const [x, y, w, h] = windowRect(i, j);
-        ctx.fillStyle = 'rgba(0,0,0,0.15)';
-        ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
-        ctx.fillStyle = '#3f5468';
+        ctx.fillStyle = '#7a7a7a'; // painted frame
+        ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+        ctx.fillStyle = looks[i * TILE_WINDOWS + j].blind ? '#2a2a2a' : '#141414';
         ctx.fillRect(x, y, w, h);
-        ctx.fillStyle = 'rgba(255,255,255,0.18)';
-        ctx.fillRect(x, y, w, h * 0.3);
       }
     }
   });
+  rough.colorSpace = THREE.NoColorSpace;
   const lit = make((ctx) => {
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, size, size);
@@ -224,7 +276,7 @@ function createWindowTextures(random) {
       }
     }
   });
-  return { map, lit };
+  return { map, lit, rough };
 }
 
 // Streetlights along both sides of every street, skipping the crossings
