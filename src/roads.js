@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { WORLD_SIZE, ROAD_WIDTH, SIDEWALK_WIDTH, STREETS } from './config.js';
+import { WORLD_SIZE, ROAD_WIDTH, SIDEWALK_WIDTH, PAVED_HALF_WIDTH, STREETS_X, STREETS_Z, AVENUES } from './config.js';
 import { canvasTexture, speckle, groundMaterial, flatRectGeometry } from './surfaces.js';
 
 const TEXTURE_LENGTH = 8; // m of road covered by one repeat of the marked road texture
 const ROAD_Y = 0.02;
 const SIDEWALK_Y = 0.04;
+const AVENUE_Y = 0.045; // avenues are drawn over the streets they cross
+const AVENUE_SIDEWALK_Y = 0.05;
 
-// A grid of streets (see STREETS in config.js) with sidewalks and zebra crossings.
+// The streets (STREETS_X / STREETS_Z in config.js) with sidewalks and zebra crossings,
+// and the diagonal avenues across them.
 // All the pieces sharing a material are merged into one mesh, so the whole network is
 // only a handful of draw calls.
 export function createRoads(scene) {
@@ -18,40 +21,44 @@ export function createRoads(scene) {
   const half = ROAD_WIDTH / 2;
   const outer = half + SIDEWALK_WIDTH;
   const edge = WORLD_SIZE / 2;
-  // Points along a street where it starts, crosses another street, or ends
-  const stops = [-edge, ...STREETS, edge];
 
   const marked = [];
   const plain = [];
   const sidewalks = [];
   const stripes = [];
+  const avenues = [];
+  const avenueWalks = [];
 
-  for (const c of STREETS) {
+  // A street at `c` along one axis, crossed at `crossings` by the other axis's streets.
+  // along(a, b) gives a flat rect from a to b along the street, between offsets u0..u1 across.
+  const street = (c, crossings, ns) => {
+    const stops = [-edge, ...crossings, edge];
     for (let i = 0; i < stops.length - 1; i++) {
       const a = stops[i];
       const b = stops[i + 1];
-      const startCrossing = STREETS.includes(a);
-      const endCrossing = STREETS.includes(b);
+      const startCrossing = crossings.includes(a);
+      const endCrossing = crossings.includes(b);
       const a0 = startCrossing ? a + half : a;
       const b0 = endCrossing ? b - half : b;
-      // Road running north-south at x = c, and east-west at z = c
-      marked.push(roadStrip(c, a0, c, b0), roadStrip(a0, c, b0, c));
-
-      // Sidewalks. East-west ones run into the corners; north-south ones stop short of them.
-      const sa = startCrossing ? a + outer : a;
-      const sb = endCrossing ? b - outer : b;
+      marked.push(ns ? roadStrip(c, a0, c, b0) : roadStrip(a0, c, b0, c));
+      // Sidewalks: east-west ones run into the corners; north-south ones stop short of them
+      const sa = startCrossing ? a + (ns ? outer : half) : a;
+      const sb = endCrossing ? b - (ns ? outer : half) : b;
       for (const s of [-1, 1]) {
-        sidewalks.push(flatRectGeometry(c + s * half, sa, c + s * outer, sb, SIDEWALK_Y));
-        sidewalks.push(flatRectGeometry(startCrossing ? a + half : a, c + s * half, endCrossing ? b - half : b, c + s * outer, SIDEWALK_Y));
+        sidewalks.push(ns
+          ? flatRectGeometry(Math.min(c + s * half, c + s * outer), sa, Math.max(c + s * half, c + s * outer), sb, SIDEWALK_Y)
+          : flatRectGeometry(sa, Math.min(c + s * half, c + s * outer), sb, Math.max(c + s * half, c + s * outer), SIDEWALK_Y));
       }
     }
-  }
+  };
+  for (const x of STREETS_X) street(x, STREETS_Z, true);
+  for (const z of STREETS_Z) street(z, STREETS_X, false);
 
   // Crossings: plain asphalt in the middle and a zebra crossing on each arm
   const count = 6;
   const stripeW = 0.5;
-  for (const x of STREETS) {
-    for (const z of STREETS) {
+  for (const x of STREETS_X) {
+    for (const z of STREETS_Z) {
       plain.push(flatRectGeometry(x - half, z - half, x + half, z + half, ROAD_Y, 4));
       const from = half + 1;
       const to = from + 3;
@@ -65,6 +72,24 @@ export function createRoads(scene) {
     }
   }
 
+  // Avenues: a marked road along each, and sidewalks in short pieces that leave gaps
+  // where they cross the streets
+  for (const a of AVENUES) {
+    avenues.push(roadStrip(a.x0, a.z0, a.x1, a.z1, AVENUE_Y));
+    const len = Math.hypot(a.x1 - a.x0, a.z1 - a.z0);
+    const dx = (a.x1 - a.x0) / len;
+    const dz = (a.z1 - a.z0) / len;
+    const step = 2;
+    for (let t = 0; t < len; t += step) {
+      const mx = a.x0 + dx * (t + step / 2);
+      const mz = a.z0 + dz * (t + step / 2);
+      const nearStreet = STREETS_X.some((c) => Math.abs(mx - c) < PAVED_HALF_WIDTH + 2.5)
+        || STREETS_Z.some((c) => Math.abs(mz - c) < PAVED_HALF_WIDTH + 2.5);
+      if (nearStreet) continue;
+      for (const s of [-1, 1]) avenueWalks.push(sideStrip(a.x0 + dx * t, a.z0 + dz * t, dx, dz, step, s * half, s * outer));
+    }
+  }
+
   const add = (geometries, material) => {
     const mesh = new THREE.Mesh(mergeGeometries(geometries), material);
     mesh.receiveShadow = true;
@@ -74,11 +99,34 @@ export function createRoads(scene) {
   add(plain, groundMaterial(createAsphaltTexture(), 1));
   add(sidewalks, pavingMaterial());
   add(stripes, groundMaterial(null, 3, { color: 0xe8e8e0 }));
+  add(avenues, groundMaterial(createMarkedRoadTexture(), 4));
+  add(avenueWalks, groundMaterial(createSidewalkTexture(), 5));
   return roads;
 }
 
+// A flat strip `length` m long starting at (x, z) going along (dx, dz), between offsets
+// u0 and u1 to its side. UVs in meters (one sidewalk slab per 2 m).
+function sideStrip(x, z, dx, dz, length, u0, u1) {
+  const nx = -dz;
+  const nz = dx;
+  const p = (along, across) => [x + dx * along + nx * across, AVENUE_SIDEWALK_Y, z + dz * along + nz * across];
+  const g = new THREE.BufferGeometry();
+  const quad = [p(0, u0), p(0, u1), p(length, u0), p(length, u1)];
+  g.setAttribute('position', new THREE.Float32BufferAttribute(quad.flat(), 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([u0 / 2, 0, u1 / 2, 0, u0 / 2, length / 2, u1 / 2, length / 2], 2));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+  // Face up whichever way the strip runs
+  const ax = quad[2][0] - quad[0][0];
+  const az = quad[2][2] - quad[0][2];
+  const bx = quad[1][0] - quad[0][0];
+  const bz = quad[1][2] - quad[0][2];
+  const up = az * bx - ax * bz > 0;
+  g.setIndex(up ? [0, 2, 1, 1, 2, 3] : [0, 1, 2, 1, 3, 2]);
+  return g.toNonIndexed();
+}
+
 // A straight road strip from (x0, z0) to (x1, z1). u runs across the road, v along it.
-function roadStrip(x0, z0, x1, z1) {
+function roadStrip(x0, z0, x1, z1, y = ROAD_Y) {
   const dx = x1 - x0;
   const dz = z1 - z0;
   const length = Math.hypot(dx, dz);
@@ -87,10 +135,10 @@ function roadStrip(x0, z0, x1, z1) {
   const v = length / TEXTURE_LENGTH;
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([
-    x0 - sx, ROAD_Y, z0 - sz,
-    x0 + sx, ROAD_Y, z0 + sz,
-    x1 - sx, ROAD_Y, z1 - sz,
-    x1 + sx, ROAD_Y, z1 + sz,
+    x0 - sx, y, z0 - sz,
+    x0 + sx, y, z0 + sz,
+    x1 - sx, y, z1 - sz,
+    x1 + sx, y, z1 + sz,
   ], 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, v, 1, v], 2));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));

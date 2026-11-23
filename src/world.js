@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WORLD_SIZE, STREETS, PAVED_HALF_WIDTH } from './config.js';
+import { WORLD_SIZE, onRoad } from './config.js';
 import { createRoads, pavingMaterial } from './roads.js';
 import { flatRect } from './surfaces.js';
 import { createBuilding, createBikeShop, createGarage, createSMarket } from './buildings.js';
@@ -17,7 +17,8 @@ export { WORLD_SIZE };
 //   [ crooked building] | [ dirt jumps          ]
 //                       north-south road
 //
-// Around it is a grid of streets every 100 m with generated blocks and parks (town.js).
+// Around it are unevenly spaced streets and two diagonal avenues (config.js), with
+// generated blocks, houses and parks (town.js).
 //
 // Returns what the player and moped need to know about the world.
 export function createWorld(scene) {
@@ -97,7 +98,7 @@ const SURFACES = {
 export function surfaceAt(x, z) {
   const a = JUMPS_AREA;
   if (x >= a.x0 && x <= a.x1 && z >= a.z0 && z <= a.z1) return SURFACES.dirt;
-  if (STREETS.some((c) => Math.abs(x - c) < PAVED_HALF_WIDTH || Math.abs(z - c) < PAVED_HALF_WIDTH)) return SURFACES.asphalt;
+  if (onRoad(x, z)) return SURFACES.asphalt;
   if (x > 13 && x < 61 && z > -24 && z < -6) return SURFACES.asphalt; // bike shop forecourt and garage floor
   if (x > -34 && x < -6 && z > -33.8 && z < -12.2) return SURFACES.asphalt; // apartment and S-market floors, paving
   return SURFACES.grass;
