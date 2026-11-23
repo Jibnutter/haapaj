@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { STREETS_X, STREETS_Z, ROAD_WIDTH, WORLD_SIZE } from './config.js';
 import { wallet } from './money.js';
+import { createPerson } from './person.js';
 
 // Jobs you take on the phone (phone.js). Each job is a pick-up and a drop-off somewhere in
-// town, marked with a tall glowing beacon (and on the phone's map). Riding or walking into
-// a beacon does the step. A tracker in the bottom-left corner shows the step, distance,
+// town, marked with a tall glowing beacon (and on the phone's map). The pick-up is a talk:
+// for courier runs and bombs a gangster waits on the sidewalk, for pizza it's the chef at
+// the pizzeria's counter (pizzeria.js). Get off the bike, walk up and press F. Riding or
+// walking into the drop-off beacon finishes the job. A tracker in the bottom-left corner shows the step, distance,
 // direction and any time limit.
 //
 //   courier – pick up a package nobody asks about and get it to the buyer before time
@@ -23,24 +26,24 @@ const KINDS = {
   courier: {
     title: 'Courier run',
     blurb: 'Pick up a package and take it to the buyer. Don\'t ask what\'s in it.',
-    pickup: 'Pick up the package', dropoff: 'Take the package to the buyer', color: 0x9b5cff,
+    pickup: 'Meet the gangster for the package', dropoff: 'Take the package to the buyer', color: 0x9b5cff,
     pay: (d) => 60 + d * 0.25, time: (d) => 25 + d / 7,
   },
   bomb: {
     title: 'Bomb job',
     blurb: 'Pick up the device, take it to the target and get away before it blows.',
-    pickup: 'Pick up the device', dropoff: 'Take the device to the target', color: 0xff3b2f,
+    pickup: 'Meet the gangster for the device', dropoff: 'Take the device to the target', color: 0xff3b2f,
     pay: (d) => 150 + d * 0.3, time: () => null,
   },
   pizza: {
     title: 'Pizza delivery',
     blurb: 'A hot pizza to the customer\'s door before it goes cold.',
-    pickup: 'Pick up the pizza at the pizzeria', dropoff: 'Take the pizza to the customer', color: 0xffb020,
+    pickup: 'Get the pizza from the chef at the pizzeria', dropoff: 'Take the pizza to the customer', color: 0xffb020,
     pay: (d) => 18 + d * 0.06, time: (d) => 20 + d / 6,
   },
 };
 
-export function createJobs(scene, { person, clock }) {
+export function createJobs(scene, { person, clock, pizzeria }) {
   let offers = [];
   let job = null; // { kind, from, to, pay, step: 'pickup' | 'dropoff' | 'fuse', timeLeft, fuse }
   let message = '';
@@ -91,7 +94,7 @@ export function createJobs(scene, { person, clock }) {
   }
 
   function makeOffer(kind) {
-    const from = randomSpot();
+    const from = kind === 'pizza' ? { x: pizzeria.door.x, z: pizzeria.door.z } : randomSpot();
     let to = randomSpot();
     for (let i = 0; i < 10 && dist(from, to) < 120; i++) to = randomSpot();
     const d = dist(from, to);
@@ -105,7 +108,9 @@ export function createJobs(scene, { person, clock }) {
     if (!offer) return false;
     job = { ...offer, step: 'pickup', timeLeft: null, fuse: 0 };
     offers.splice(index, 1, makeOffer(offer.kind));
-    say(`${KINDS[job.kind].title}: ${KINDS[job.kind].pickup.toLowerCase()}. It's marked on the map.`);
+    if (job.kind !== 'pizza') spawnGangster(job.from);
+    say(job.kind === 'pizza' ? 'Pizza delivery: go to the pizzeria and ask the chef for the order. It\'s marked on the map.'
+      : `${KINDS[job.kind].title}: meet the contact on the street. It's marked on the map.`);
     sounds.ping();
     return true;
   }
@@ -119,27 +124,103 @@ export function createJobs(scene, { person, clock }) {
 
   function finish() {
     job = null;
+    if (gangster) gangster.userData.leaving = true;
     setCarried(null);
     beacon.visible = false;
   }
 
-  // focus: where you are (you or the bike)
-  function update(dt, focus) {
+  // ---- The gangster who hands over packages and devices ----
+  let gangster = null;
+  function spawnGangster(spot) {
+    if (gangster) scene.remove(gangster);
+    gangster = createPerson({ shirt: 0x1b1b1e, pants: 0x26262a, shoes: 0x141414, hair: 0x15100c, skin: [0xf1c27d, 0xc68642, 0x8d5524][Math.floor(Math.random() * 3)] });
+    // A black cap with the brim forward
+    const capMat = new THREE.MeshStandardMaterial({ color: 0x111113, roughness: 0.7 });
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.122, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), capMat);
+    cap.position.set(0, 0.17, 0);
+    gangster.userData.head.add(cap);
+    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.015, 0.12), capMat);
+    brim.position.set(0, 0.18, 0.13);
+    gangster.userData.head.add(brim);
+    gangster.position.set(spot.x, 0, spot.z);
+    gangster.rotation.y = spot.yaw ?? 0;
+    gangster.userData.yaw = gangster.rotation.y;
+    scene.add(gangster);
+  }
+  function updateGangster(dt, personPos) {
+    if (!gangster) return;
+    const dx = personPos.x - gangster.position.x;
+    const dz = personPos.z - gangster.position.z;
+    const d = Math.hypot(dx, dz);
+    // Watches you when you're close
+    const head = gangster.userData.head;
+    const want = d < 12 ? THREE.MathUtils.clamp(wrap(Math.atan2(dx, dz) - gangster.rotation.y), -1.1, 1.1) : 0;
+    head.rotation.y += (want - head.rotation.y) * Math.min(1, dt * 4);
+    gangster.userData.animate(dt, 0);
+    // Gone once the deal is done and you're out of sight
+    if (gangster.userData.leaving && d > 45) {
+      scene.remove(gangster);
+      gangster = null;
+    }
+  }
+
+  // ---- Talking: F next to the gangster or the pizza chef ----
+  const TALK = 2.2; // m
+  let canTalk = null; // 'gangster' | 'chef' | null
+  let needWalk = false;
+  const LINES = {
+    courier: [
+      'Here. Buyer\'s waiting – don\'t be late, and don\'t open it.',
+      'You didn\'t get this from me. Move.',
+      'Take it straight there. No detours, no questions.',
+    ],
+    bomb: [
+      'Careful with this. Put it at the spot and get far away.',
+      'It arms itself when you get there. Then you run.',
+      'Don\'t drop it. Seriously. Don\'t.',
+    ],
+    pizza: [
+      'One large pepperoni for delivery – still hot, go go go!',
+      'Ah, the delivery! Here you go – don\'t let it get cold.',
+      'Kebab pizza, extra garlic. Customer\'s hungry!',
+    ],
+  };
+  // F: talk to whoever gives you the job's goods. Returns true if used.
+  function interact() {
+    if (!job || job.step !== 'pickup' || !canTalk) return false;
+    const k = KINDS[job.kind];
+    const who = canTalk === 'chef' ? 'Chef' : 'Gangster';
+    say(`${who}: ${LINES[job.kind][Math.floor(Math.random() * 3)]}`, 4.5);
+    job.step = 'dropoff';
+    job.timeLeft = job.time;
+    setCarried(job.kind);
+    sounds.ping();
+    if (gangster && canTalk === 'gangster') gangster.userData.leaving = true;
+    setTimeout(() => job && say(`${k.dropoff}${job.time ? ` – you have ${Math.round(job.time)} s` : ''}!`), 2600);
+    return true;
+  }
+
+  // focus: where you are (you or the bike); personPos: where you are on foot; walking: on foot
+  function update(dt, focus, personPos = focus, walking = true) {
     messageTime = Math.max(0, messageTime - dt);
     updateBlasts(dt);
+    updateGangster(dt, personPos);
+    // Close enough to talk?
+    canTalk = null;
+    needWalk = false;
+    if (job?.step === 'pickup') {
+      const talker = job.kind === 'pizza' ? pizzeria.counter : gangster?.position;
+      const near = talker && Math.hypot(personPos.x - talker.x, personPos.z - talker.z) < (job.kind === 'pizza' ? 1.6 : TALK);
+      if (near && walking) canTalk = job.kind === 'pizza' ? 'chef' : 'gangster';
+      else if (!walking && talker && Math.hypot(focus.x - talker.x, focus.z - talker.z) < 6) needWalk = true;
+    }
 
     if (job) {
       const k = KINDS[job.kind];
       const target = job.step === 'pickup' ? job.from : job.to;
       const d = Math.hypot(focus.x - target.x, focus.z - target.z);
 
-      if (job.step === 'pickup' && d < ARRIVE) {
-        job.step = 'dropoff';
-        job.timeLeft = job.time;
-        setCarried(job.kind);
-        say(`${k.dropoff}${job.time ? ` – you have ${Math.round(job.time)} s` : ''}!`);
-        sounds.ping();
-      } else if (job.step === 'dropoff') {
+      if (job.step === 'dropoff') {
         if (job.timeLeft !== null) {
           job.timeLeft -= dt;
           if (job.timeLeft <= 0) {
@@ -192,7 +273,9 @@ export function createJobs(scene, { person, clock }) {
       beamMat.color.setHex(KINDS[job.kind].color);
       ringMat.color.setHex(KINDS[job.kind].color);
       const t = performance.now() / 1000;
-      beamMat.opacity = 0.16 + 0.08 * Math.sin(t * 3);
+      // The beam fades out up close, so it doesn't swallow whoever stands in it
+      const near = THREE.MathUtils.clamp((Math.hypot(focus.x - target.x, focus.z - target.z) - 4) / 8, 0, 1);
+      beamMat.opacity = (0.16 + 0.08 * Math.sin(t * 3)) * near;
       ring.scale.setScalar(1 + 0.05 * Math.sin(t * 4));
     } else {
       beacon.visible = false;
@@ -203,7 +286,9 @@ export function createJobs(scene, { person, clock }) {
       planted.userData.light.material.color.setHex(Math.sin(performance.now() / 1000 * rate * Math.PI) > 0 ? 0xff2010 : 0x300000);
     }
 
-    ui.render({ job, focus, message: messageTime > 0 ? message : '' });
+    const prompt = canTalk === 'chef' ? 'F – ask the chef for the pizza' : canTalk === 'gangster' ? 'F – talk to the gangster'
+      : needWalk ? 'Get off the moped (E) to talk' : '';
+    ui.render({ job, focus, message: messageTime > 0 ? message : '', prompt });
   }
 
   // ---- Explosion: flash, fireball, smoke, a scorch mark, and a boom ----
@@ -261,7 +346,7 @@ export function createJobs(scene, { person, clock }) {
   }
 
   return {
-    update, accept, cancel,
+    update, accept, cancel, interact,
     get offers() { return offers; },
     get job() { return job; },
     // The current target, for the map: { x, z, color } or null
@@ -275,21 +360,23 @@ export function createJobs(scene, { person, clock }) {
 }
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // A random spot on a sidewalk, away from crossings and the edge of the world
 function randomSpot() {
   const edge = WORLD_SIZE / 2 - 15;
-  const side = (Math.random() < 0.5 ? -1 : 1) * (ROAD_WIDTH / 2 + 1.2);
+  const sign = Math.random() < 0.5 ? -1 : 1;
+  const side = sign * (ROAD_WIDTH / 2 + 1.7); // toward the back of the sidewalk
   for (;;) {
     const t = (Math.random() * 2 - 1) * edge;
     if (Math.random() < 0.5) {
       const x = STREETS_X[Math.floor(Math.random() * STREETS_X.length)];
       if (STREETS_Z.some((z) => Math.abs(t - z) < 14)) continue;
-      return { x: x + side, z: t };
+      return { x: x + side, z: t, yaw: Math.atan2(-sign, 0) }; // facing the road
     }
     const z = STREETS_Z[Math.floor(Math.random() * STREETS_Z.length)];
     if (STREETS_X.some((x) => Math.abs(t - x) < 14)) continue;
-    return { x: t, z: z + side };
+    return { x: t, z: z + side, yaw: Math.atan2(0, -sign) };
   }
 }
 
@@ -389,11 +476,19 @@ function createTracker() {
     position: 'fixed', top: '100px', left: '50%', transform: 'translateX(-50%)', padding: '8px 16px', borderRadius: '6px',
     background: 'rgba(20,10,10,0.78)', color: '#fff', font: '15px system-ui, sans-serif', pointerEvents: 'none', display: 'none',
   });
-  document.body.append(box, note);
+  const ask = document.createElement('div');
+  Object.assign(ask.style, {
+    position: 'fixed', bottom: '86px', left: '50%', transform: 'translateX(-50%)', padding: '7px 14px', borderRadius: '6px',
+    background: 'rgba(40,10,10,0.9)', color: '#fff', font: '15px system-ui, sans-serif', pointerEvents: 'none', display: 'none',
+    whiteSpace: 'nowrap',
+  });
+  document.body.append(box, note, ask);
   const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
   let last = '';
   return {
-    render({ job, focus, message }) {
+    render({ job, focus, message, prompt }) {
+      ask.textContent = prompt;
+      ask.style.display = prompt ? 'block' : 'none';
       note.textContent = message;
       note.style.display = message ? 'block' : 'none';
       let html = '';

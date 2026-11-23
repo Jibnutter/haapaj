@@ -29,6 +29,7 @@ const RESERVED = [
   [-36, -36, -10, -10], // square building
   [-38, 11, -9, 38], // crooked building
   [11, -27, 63, -6], // bike shop, its garage and the forecourt
+  [6, -56, 24, -34], // pizzeria
 ];
 
 const WALL_COLORS = {

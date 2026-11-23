@@ -6,6 +6,7 @@ import { createBuilding, createBikeShop, createGarage, createSMarket } from './b
 import { createJumps, heightAt, JUMPS_AREA } from './jumps.js';
 import { createApartment } from './apartment.js';
 import { createForest } from './forest.js';
+import { createPizzeria } from './pizzeria.js';
 import { createTown } from './town.js';
 
 export { WORLD_SIZE };
@@ -83,13 +84,18 @@ export function createWorld(scene) {
   const garage = createGarage(scene, { x0: 49, x1: 61, z0: -24, z1: -11 });
   special.push(...garage.colliders);
 
+  // A pizzeria on the main north-south street, just north of the bike shop (pizza jobs
+  // start here)
+  const pizzeria = createPizzeria(scene, { x0: 8, x1: 20, z0: -52, z1: -38 });
+  special.push(...pizzeria.colliders);
+
   // The rest of the town: generated blocks, parks and streetlights
   const town = createTown(scene);
   // Around it all: a fence at the edge of the world, and forest beyond
   const forest = createForest(scene);
   const colliders = [...special, ...town.colliders, ...forest.colliders];
 
-  return { sun, hemi, colliders, heightAt, surfaceAt, town, garage, smarket, apartment, apartmentHide: [squareTop.group] };
+  return { sun, hemi, colliders, heightAt, surfaceAt, town, garage, smarket, apartment, pizzeria, apartmentHide: [squareTop.group] };
 }
 
 // Tyre grip (friction coefficient) and rolling resistance of the ground at a point

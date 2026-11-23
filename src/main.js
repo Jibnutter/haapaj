@@ -33,7 +33,8 @@ world.apartment.person = player.person; // food is held in this person's hand
 const post = createPostProcessing(renderer, scene, camera);
 // The apartment TV plays "KEESH 3" by Keesh (YouTube)
 // Jobs (taken on the phone) and the phone itself (X)
-const jobs = createJobs(scene, { person: player.person, clock: dayNight.state });
+const jobs = createJobs(scene, { person: player.person, clock: dayNight.state, pizzeria: world.pizzeria });
+world.jobs = jobs; // F talks to job contacts first (player.js)
 const phone = createPhone({
   wallet, clock: dayNight.state, jobs, colliders: world.colliders,
   player: () => ({ x: focus.x, z: focus.z, yaw: player.mode === 'riding' ? player.heading : player.person.rotation.y }),
@@ -188,6 +189,7 @@ window.addEventListener('resize', () => {
 // Game loop
 const clock = new THREE.Clock();
 const before = new THREE.Vector3();
+const personPos = new THREE.Vector3();
 const delta = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
@@ -254,7 +256,8 @@ renderer.setAnimationLoop(() => {
   updateViewHint();
   updateClock();
   post.setNight(night);
-  jobs.update(dt, focus);
+  jobs.update(dt, focus, player.person.getWorldPosition(personPos), player.mode === 'walking');
+  world.pizzeria.update(dt, focus, !usingOrbit);
   phone.update();
   post.render();
   tv.render();
