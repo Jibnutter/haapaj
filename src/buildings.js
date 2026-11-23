@@ -138,3 +138,135 @@ function createSignTexture() {
   tex.anisotropy = 8;
   return tex;
 }
+
+// A garage with an open roll-up door, built onto the east end of the bike shop.
+// x0..x1 and z0 (back) .. z1 (front, door side, facing south) are its outside edges.
+// Returns the walls as colliders, the area inside where the garage menu opens, where
+// the bike is shown, and a camera spot for looking at it.
+export function createGarage(scene, { x0, x1, z0, z1, height = 4.5, door = 8, doorHeight = 3.2 }) {
+  const group = new THREE.Group();
+  scene.add(group);
+  const T = 0.3; // wall thickness
+  const width = x1 - x0;
+  const depth = z1 - z0;
+  const cx = (x0 + x1) / 2;
+  const cz = (z0 + z1) / 2;
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xeef1f4, roughness: 0.85 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x1f5fa8, roughness: 0.8 });
+  const colliders = [];
+
+  const box = (w, h, d, x, y, z, material, solid = false) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    group.add(m);
+    if (solid) colliders.push({ x, z, hw: w / 2, hd: d / 2, rot: 0 });
+    return m;
+  };
+
+  // Walls. The west side is the bike shop's own end wall.
+  box(width, height, T, cx, height / 2, z0 + T / 2, wallMat, true); // back
+  box(T, height, depth, x1 - T / 2, height / 2, cz, wallMat, true); // east
+  const side = (width - door) / 2;
+  box(side, height, T, x0 + side / 2, height / 2, z1 - T / 2, wallMat, true); // front, left of the door
+  box(side, height, T, x1 - side / 2, height / 2, z1 - T / 2, wallMat, true); // front, right of the door
+  // Over the door: the wall, a blue stripe like the shop's, and a sign
+  const header = box(door, height - doorHeight, T, cx, (height + doorHeight) / 2, z1 - T / 2, wallMat);
+  const stripe = box(width, 0.4, 0.1, cx, height - 0.3, z1 + 0.05, trimMat);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.8),
+    new THREE.MeshStandardMaterial({ map: createGarageSignTexture(), roughness: 0.6 }));
+  sign.position.set(cx, doorHeight + 0.5, z1 + 0.02);
+  group.add(sign);
+
+  // The roll-up door, rolled up under the ceiling just inside the opening
+  const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, door, 16).rotateZ(Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.5, metalness: 0.5 }));
+  roll.position.set(cx, doorHeight + 0.3, z1 - T - 0.3);
+  group.add(roll);
+
+  const roof = box(width + 0.3, 0.25, depth + 0.3, cx, height + 0.125, cz,
+    new THREE.MeshStandardMaterial({ color: 0x5a5a5e, roughness: 0.9 }));
+
+  // Concrete floor with a painted parking box where the bike is shown. It reaches under
+  // the walls so no grass shows along the edges.
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0x8d8f91, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+  floor.position.set(cx, 0.05, cz);
+  floor.receiveShadow = true;
+  group.add(floor);
+  const spot = { x: cx, z: cz + 0.5, yaw: 0 }; // yaw 0 = facing +z, out through the door
+  const lineMat = new THREE.MeshBasicMaterial({ color: 0xe8c547, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  for (const [w, d, px, pz] of [[2.2, 0.1, 0, -1.6], [2.2, 0.1, 0, 1.6], [0.1, 3.3, -1.1, 0], [0.1, 3.3, 1.1, 0]]) {
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), lineMat);
+    line.position.set(spot.x + px, 0.06, spot.z + pz);
+    group.add(line);
+  }
+
+  // Workbench and a stack of tyres along the walls
+  const wood = new THREE.MeshStandardMaterial({ color: 0x8a6a45, roughness: 0.8 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x4a4f57, roughness: 0.5, metalness: 0.4 });
+  box(3.5, 0.08, 0.9, x0 + 2.6, 0.95, z0 + T + 0.5, wood, true);
+  for (const dx of [-1.6, 1.6]) box(0.08, 0.95, 0.8, x0 + 2.6 + dx, 0.475, z0 + T + 0.5, steel);
+  box(3.5, 1.2, 0.05, x0 + 2.6, 1.8, z0 + T + 0.03, new THREE.MeshStandardMaterial({ color: 0x6e5b43, roughness: 0.9 })); // tool board
+  const tyre = new THREE.TorusGeometry(0.3, 0.1, 8, 20).rotateX(Math.PI / 2);
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 0.9 });
+  for (let i = 0; i < 5; i++) {
+    const t = new THREE.Mesh(tyre, rubber);
+    t.position.set(x1 - T - 0.6, 0.1 + i * 0.2, z0 + T + 0.6);
+    t.castShadow = true;
+    group.add(t);
+  }
+  colliders.push({ x: x1 - T - 0.6, z: z0 + T + 0.6, hw: 0.4, hd: 0.4, rot: 0 });
+
+  // A ceiling lamp, so the inside isn't dark in the roof's shadow
+  const lamp = new THREE.PointLight(0xfff1dd, 18, 14, 1.4);
+  lamp.position.set(cx, height - 0.4, cz);
+  group.add(lamp);
+  box(1.4, 0.06, 0.2, cx, height - 0.05, cz, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6e8, emissiveIntensity: 1.5 }));
+
+  // Driving in (inside the walls, past the door) opens the garage menu
+  const zone = { x0: x0 + 1, x1: x1 - 1, z0: z0 + 1.5, z1: z1 - 1.5 };
+  const isInside = (p, margin = 0) => p.x > x0 - margin && p.x < x1 + margin && p.z > z0 - margin && p.z < z1 + margin;
+
+  // Camera for the garage menu: front-left corner inside, aimed a bit to the right of the
+  // bike so it sits left of the menu panel
+  const view = {
+    position: new THREE.Vector3(spot.x - 3.1, 1.7, spot.z + 3.0),
+    target: new THREE.Vector3(spot.x + 0.75, 0.55, spot.z + 0.65),
+  };
+
+  // Hide the roof and the wall over the door while the player is inside, so the
+  // third-person camera can see in. showAll: the camera is inside (garage menu).
+  function update(focus, showAll = false) {
+    const inside = !showAll && isInside(focus, 0.5);
+    roof.visible = !inside;
+    header.visible = !inside;
+    stripe.visible = !inside;
+    sign.visible = !inside;
+    roll.visible = !inside;
+  }
+
+  return {
+    colliders, spot, view, update,
+    inZone: (p) => p.x > zone.x0 && p.x < zone.x1 && p.z > zone.z0 && p.z < zone.z1,
+  };
+}
+
+function createGarageSignTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 114;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#1f6fbf';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 80px "Arial Black", Impact, sans-serif';
+  ctx.fillText('GARAGE', canvas.width / 2, canvas.height / 2 + 4);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}

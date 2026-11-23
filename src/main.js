@@ -27,6 +27,8 @@ controls.enablePan = false;
 controls.minDistance = 3;
 controls.maxDistance = 30;
 controls.maxPolarAngle = Math.PI / 2 - 0.05; // don't go below the ground
+// Handle for poking at the game from the browser console while developing
+if (import.meta.env.DEV) window.haapaj = { scene, camera, controls, world, player };
 const focus = player.getFocus(new THREE.Vector3());
 controls.target.copy(focus).setY(focus.y + CAMERA_TARGET_HEIGHT);
 camera.position.copy(focus).add(new THREE.Vector3(1, 4, 14)); // start behind, looking north at the bike shop
@@ -39,11 +41,13 @@ camera.position.copy(focus).add(new THREE.Vector3(1, 4, 14)); // start behind, l
 const MOUSE_SENSITIVITY = 0.0025;
 const FIRST_PERSON_FOV = 75;
 const THIRD_PERSON_FOV = 60;
+const GARAGE_FOV = 55;
 const RIDING_LOOK_DOWN = 0.3; // rad, riders look a bit down the track, which also shows the bars
 let firstPerson = false;
 const look = { yaw: 0, pitch: 0, lastMove: 0 }; // walking: absolute; riding: offset from the bike
 let lastMode = player.mode;
 let usingOrbit = true;
+let inGarageView = false;
 
 const eyePos = new THREE.Vector3();
 const eyeQuat = new THREE.Quaternion();
@@ -72,10 +76,9 @@ function resetLook() {
   look.pitch = 0;
 }
 
-// Put the orbit camera behind the player, keeping the current viewing direction
-function placeOrbitCamera() {
+// Put the orbit camera behind the player, looking along yaw (default: the current viewing direction)
+function placeOrbitCamera(yaw = cameraYaw()) {
   player.getFocus(focus);
-  const yaw = cameraYaw();
   controls.target.copy(focus).setY(focus.y + CAMERA_TARGET_HEIGHT);
   camera.position.set(focus.x + Math.sin(yaw) * 8, focus.y + 4, focus.z + Math.cos(yaw) * 8);
   camera.lookAt(controls.target);
@@ -164,19 +167,42 @@ renderer.setAnimationLoop(() => {
     lastMode = player.mode;
   }
 
-  const orbit = !firstPerson || player.mode === 'crashed';
-  if (orbit) {
-    if (!usingOrbit) placeOrbitCamera();
-    // Move the camera along with the player (or bike) so it keeps following
-    delta.subVectors(focus, before);
-    camera.position.add(delta);
-    controls.target.add(delta);
+  const garageView = player.garageView;
+  if (garageView) {
+    // Garage menu: a fixed camera in the corner, looking at the bike
+    if (!inGarageView) {
+      inGarageView = true;
+      if (document.pointerLockElement) document.exitPointerLock();
+      camera.fov = GARAGE_FOV;
+      camera.updateProjectionMatrix();
+    }
+    camera.position.copy(garageView.position);
+    camera.lookAt(garageView.target);
+    controls.enabled = false;
+    player.setFirstPerson(false);
+  } else {
+    const orbit = !firstPerson || player.mode === 'crashed';
+    if (inGarageView) {
+      // Leaving the garage menu: back to the normal view, behind the bike
+      inGarageView = false;
+      camera.fov = firstPerson ? FIRST_PERSON_FOV : THIRD_PERSON_FOV;
+      camera.updateProjectionMatrix();
+      if (orbit) placeOrbitCamera(player.heading + Math.PI);
+      else resetLook();
+    } else if (orbit && !usingOrbit) placeOrbitCamera();
+    if (orbit) {
+      // Move the camera along with the player (or bike) so it keeps following
+      delta.subVectors(focus, before);
+      camera.position.add(delta);
+      controls.target.add(delta);
+    }
+    controls.enabled = orbit;
+    usingOrbit = orbit;
+    player.setFirstPerson(firstPerson && !orbit);
+    if (orbit) controls.update(dt);
+    else updateFirstPerson(dt);
   }
-  controls.enabled = orbit;
-  usingOrbit = orbit;
-  player.setFirstPerson(firstPerson && !orbit);
-  if (orbit) controls.update(dt);
-  else updateFirstPerson(dt);
+  world.garage.update(focus, !!garageView);
 
   // Day and night: sky, sun/moon, and everything that lights up in the dark
   const night = dayNight.update(dt, focus, camera.position);

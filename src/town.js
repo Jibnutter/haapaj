@@ -21,7 +21,7 @@ const RESERVED = [
   [6, 6, 96, 96], // dirt jumps (the whole south-east center block)
   [-36, -36, -10, -10], // square building
   [-38, 11, -9, 38], // crooked building
-  [11, -27, 51, -6], // bike shop and its forecourt
+  [11, -27, 63, -6], // bike shop, its garage and the forecourt
 ];
 
 const WALL_COLORS = ['#d9c9a3', '#c9b8a6', '#b9c6cf', '#e3d5c1', '#a8b5a0', '#d6a98e',

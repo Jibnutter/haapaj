@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WORLD_SIZE } from './config.js';
 import { pushOut } from './collision.js';
+import { BIKES, DEFAULT_BIKE } from './bikes.js';
 
 const MODEL_URL = '/models/mopo.glb'; // "mopo" by constantin.parvu, CC-BY-4.0 (see CREDITS.md)
 // "krm90/100 exhaust" by veeti22, CC-BY-4.0 (see CREDITS.md). Simplified copy: centered,
@@ -22,6 +23,7 @@ const MODEL = {
   steering: ['Cylinder004_2', 'Cylinder001_5', 'Cylinder003_6', 'Cylinder008_26', 'Cylinder009_27',
     'Cylinder010_28', 'Cylinder011_29', 'Cube017_17', 'Cube018_19', 'Cube_3', 'Cube001_4', 'Cube019_20'],
 };
+const PAINT_MATERIAL = 'material_0'; // the plain white material on the frame and plastics
 const SCALE = WHEEL_RADIUS / MODEL.wheelRadius;
 const WHEELBASE = (MODEL.frontWheelZ - MODEL.rearWheelZ) * SCALE;
 
@@ -40,10 +42,9 @@ const SAG = (MASS * GRAVITY) / (2 * SPRING); // static compression
 const TRAVEL = 0.3; // m of suspension travel before bottoming out
 const BOTTOM_SPRING = 250000; // N/m once bottomed out
 const BOTTOM_DAMPING = 6000;
-const ENGINE_POWER = 11000; // W
-const MAX_DRIVE = 1400; // N, low-gear pull. Just under what lifts the front by itself, so wheelies need you to lean back
+// Engine power, low-gear pull and top speed depend on which bike you ride (see bikes.js).
+// The KRM 90's 1400 N pull is just under what lifts the front by itself, so wheelies need you to lean back.
 const MAX_BRAKE = 1450; // N, likewise just short of a stoppie unless you lean forward
-const MAX_SPEED = 25; // m/s (90 km/h), top gear rev limit
 const MAX_REVERSE = 1.5; // m/s, paddling backwards with your feet
 const BRAKE_GRIP = 0.95; // share of available grip the brakes can use
 const AIR_DRAG = 0.35; // N per (m/s)²
@@ -128,6 +129,10 @@ export function createMoped(world) {
   body.add(seat);
   const riderPose = { legs: -0.55, arms: -1.05, spread: 0.18 };
 
+  let spec = BIKES.find((b) => b.id === DEFAULT_BIKE);
+  let paintMaterial = null; // the model's white painted parts, recolored per bike
+  let pipe = null;
+
   new GLTFLoader().load(MODEL_URL, (gltf) => {
     const model = gltf.scene;
     model.scale.setScalar(SCALE);
@@ -140,9 +145,11 @@ export function createMoped(world) {
       if (o.isMesh) {
         o.castShadow = true;
         o.receiveShadow = true;
+        if (o.material.name === PAINT_MATERIAL) paintMaterial = o.material;
       }
     });
     body.add(model);
+    applyLooks();
 
     // Move parts into the steering/spinning pivots, keeping where they are
     moped.updateMatrixWorld(true);
@@ -158,7 +165,7 @@ export function createMoped(world) {
 
   // Expansion chamber exhaust
   new GLTFLoader().load(EXHAUST_URL, (gltf) => {
-    const pipe = gltf.scene;
+    pipe = gltf.scene;
     pipe.position.copy(EXHAUST_POSITION);
     pipe.traverse((o) => {
       if (o.isMesh) {
@@ -167,6 +174,7 @@ export function createMoped(world) {
       }
     });
     body.add(pipe);
+    applyLooks();
   }, undefined, (err) => console.error('Could not load exhaust model', err));
 
   // ---- State --------------------------------------------------------------------
@@ -300,8 +308,8 @@ export function createMoped(world) {
     if (!state.crashed) {
       // Engine, through the rear tyre, limited by grip
       const rearGrip = surface.grip * rearLoad;
-      if (input.throttle > 0 && state.grounded[1] && state.speed < MAX_SPEED) {
-        const drive = input.throttle * Math.min(ENGINE_POWER / Math.max(state.speed, 1), MAX_DRIVE, rearGrip);
+      if (input.throttle > 0 && state.grounded[1] && state.speed < spec.topSpeed) {
+        const drive = input.throttle * Math.min(spec.power / Math.max(state.speed, 1), spec.drive, rearGrip);
         along += drive;
         torque += drive * CG_HEIGHT; // pushes the nose up (wheelie)
       }
@@ -464,10 +472,23 @@ export function createMoped(world) {
     lampGlow.material.opacity = Math.min(1, night * 1.5);
   }
 
+  // Paint and exhaust of the current bike (the models may still be loading)
+  function applyLooks() {
+    if (paintMaterial) paintMaterial.color.set(spec.paint ?? '#ffffff');
+    if (pipe) pipe.visible = spec.pipe;
+  }
+
+  // Switch to another bike from bikes.js
+  function setBike(id) {
+    spec = BIKES.find((b) => b.id === id) ?? spec;
+    applyLooks();
+  }
+
   placeAt(0, 0, 0);
 
   return {
-    object: moped, seat, riderPose, state, update, placeAt, setNight,
+    object: moped, seat, riderPose, state, update, placeAt, setNight, setBike,
+    get bike() { return spec; },
     get velocity() {
       const { fx, fz } = heading();
       return new THREE.Vector3(fx * state.speed, state.vy, fz * state.speed);

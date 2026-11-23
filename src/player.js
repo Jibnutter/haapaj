@@ -4,6 +4,8 @@ import { createMoped } from './moped.js';
 import { WORLD_SIZE } from './config.js';
 import { pushOut } from './collision.js';
 import { createEngineSound } from './engine-sound.js';
+import { createGarageMenu } from './garage-menu.js';
+import { BIKES } from './bikes.js';
 
 const WALK_SPEED = 4; // m/s
 const RUN_SPEED = 8; // m/s, hold Shift
@@ -13,6 +15,8 @@ const MOUNT_DISTANCE = 2.2; // how close you must be to get on the bike
 const PERSON_RADIUS = 0.35; // m, for bumping into buildings
 const GRAVITY = 14;
 const CRASH_RESET_TIME = 3; // s before you're put back on the bike after a crash
+const SOUND_GEARING_SPEED = 25; // m/s, the top speed the engine sound's gearbox is tuned for
+const SAVED_BIKE_KEY = 'haapajarvi.bike';
 
 // The player: a person you walk around with, who can ride the bike.
 //
@@ -21,6 +25,7 @@ const CRASH_RESET_TIME = 3; // s before you're put back on the bike after a cras
 //              ↑/↓ shift your weight forward/back (wheelies, stoppies, pitch in the air),
 //              ←/→ whip the bike sideways in the air (straighten it before you land!),
 //              R resets the bike, E gets off when stopped.
+// Riding into the bike shop's garage opens a menu where you pick which moped to ride.
 // world: { heightAt, surfaceAt, colliders } from createWorld.
 export function createPlayer(scene, camera, world) {
   // Start outside the bike shop, with the bike parked next to you
@@ -31,6 +36,18 @@ export function createPlayer(scene, camera, world) {
   const bike = createMoped(world);
   scene.add(bike.object);
   bike.placeAt(33, -8.6, Math.PI / 2);
+  bike.setBike(loadSavedBike() ?? bike.bike.id);
+
+  // Garage: opens when you ride in, and again only after you've ridden out
+  const garage = world.garage;
+  let garageArmed = true;
+  const garageMenu = createGarageMenu({
+    onPreview: (id) => bike.setBike(id),
+    onClose: (id) => {
+      bike.setBike(id);
+      saveBike(id);
+    },
+  });
 
   let mode = 'walking'; // 'walking' | 'riding' | 'crashed'
   let firstPerson = false;
@@ -39,6 +56,10 @@ export function createPlayer(scene, camera, world) {
   const keys = new Set();
   addEventListener('keydown', (e) => {
     keys.add(e.code);
+    if (garageMenu.handleKey(e.code)) {
+      e.preventDefault();
+      return;
+    }
     if (e.repeat) return;
     if (e.code === 'KeyE') toggleRide();
     if (e.code === 'KeyR' && mode !== 'walking') resetBike();
@@ -184,13 +205,28 @@ export function createPlayer(scene, camera, world) {
     person.userData.animate(dt, 0, { legs: -0.3, arms: -2.6, spread: 0.45 });
   }
 
+  // Ride into the garage: park the bike on the display spot, facing out, and open the menu
+  function checkGarage() {
+    const inside = garage.inZone(bike.object.position);
+    if (!inside) garageArmed = true;
+    else if (garageArmed && mode === 'riding' && !bike.state.airborne) {
+      garageArmed = false;
+      bike.placeAt(garage.spot.x, garage.spot.z, garage.spot.yaw);
+      garageMenu.open(bike.bike.id);
+    }
+  }
+
   function update(dt) {
     let input = null;
-    if (mode === 'riding') {
+    if (garageMenu.isOpen) {
+      bike.update(dt); // parked while you choose
+      updateRider(dt, 0);
+    } else if (mode === 'riding') {
       input = bikeInput();
       bike.update(dt, input);
       if (bike.state.crashed) ejectRider();
       else updateRider(dt, input.lean);
+      checkGarage();
     } else if (mode === 'crashed') {
       bike.update(dt);
       updateRagdoll(dt);
@@ -202,13 +238,15 @@ export function createPlayer(scene, camera, world) {
     // The engine runs while you're on the bike
     camera.getWorldPosition(cameraPos);
     sound.update(dt, {
-      speed: bike.state.speed,
+      // Short-geared bikes rev higher at the same speed
+      speed: bike.state.speed * (SOUND_GEARING_SPEED / bike.bike.topSpeed),
       throttle: input ? input.throttle : 0,
       rearGrounded: bike.state.grounded[1],
       running: mode === 'riding',
     }, cameraPos.distanceTo(bike.object.position));
 
-    hud.show(mode, bike.state, nearBike(), sound.engine);
+    if (garageMenu.isOpen) hud.show('garage');
+    else hud.show(mode, bike.state, nearBike(), sound.engine);
   }
 
   // World position the camera should follow
@@ -230,9 +268,30 @@ export function createPlayer(scene, camera, world) {
 
   return {
     update, getFocus, setFirstPerson, getEye,
+    // Camera spot while the garage menu is open, otherwise null
+    get garageView() { return garageMenu.isOpen ? garage.view : null; },
+    get heading() { return bike.object.rotation.y; },
+    bike,
     setNight: (night) => bike.setNight(mode === 'riding' ? night : 0), // headlight only while riding
     get mode() { return mode; },
   };
+}
+
+// The last bike picked in the garage, kept between visits
+function loadSavedBike() {
+  try {
+    const id = localStorage.getItem(SAVED_BIKE_KEY);
+    return BIKES.some((b) => b.id === id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+function saveBike(id) {
+  try {
+    localStorage.setItem(SAVED_BIKE_KEY, id);
+  } catch {
+    // not saved; the game works without it
+  }
 }
 
 // On-screen text: speed and controls while riding, prompts and crash messages

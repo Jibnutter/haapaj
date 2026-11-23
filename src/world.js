@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { WORLD_SIZE, STREETS, PAVED_HALF_WIDTH } from './config.js';
 import { createRoads, pavingMaterial } from './roads.js';
 import { flatRect } from './surfaces.js';
-import { createBuilding, createBikeShop } from './buildings.js';
+import { createBuilding, createBikeShop, createGarage } from './buildings.js';
 import { createJumps, heightAt, JUMPS_AREA } from './jumps.js';
 import { createTown } from './town.js';
 
@@ -11,7 +11,7 @@ export { WORLD_SIZE };
 // Map layout (north is -z, east is +x; seen from the start the camera looks north).
 // The center of town is hand-made, around the crossroads at (0, 0):
 //
-//   [ square building ] | [      BIKE SHOP      ]
+//   [ square building ] | [      BIKE SHOP      ][GARAGE]
 //   --------------------+-----------------------   east-west road
 //   [ crooked building] | [ dirt jumps          ]
 //                       north-south road
@@ -48,8 +48,8 @@ export function createWorld(scene) {
   createRoads(scene);
   createJumps(scene);
 
-  // Paved forecourt between the road and the bike shop
-  scene.add(flatRect(13, -11, 49, -6, 0.04, pavingMaterial()));
+  // Paved forecourt between the road and the bike shop and its garage
+  scene.add(flatRect(13, -11, 61, -6, 0.04, pavingMaterial()));
 
   // Buildings (each one also becomes a solid collider)
   const special = [
@@ -64,11 +64,15 @@ export function createWorld(scene) {
     }),
   ].map((b) => b.collider);
 
+  // Garage on the east end of the bike shop: drive in to pick a moped
+  const garage = createGarage(scene, { x0: 49, x1: 61, z0: -24, z1: -11 });
+  special.push(...garage.colliders);
+
   // The rest of the town: generated blocks, parks and streetlights
   const town = createTown(scene);
   const colliders = [...special, ...town.colliders];
 
-  return { sun, hemi, colliders, heightAt, surfaceAt, town };
+  return { sun, hemi, colliders, heightAt, surfaceAt, town, garage };
 }
 
 // Tyre grip (friction coefficient) and rolling resistance of the ground at a point
@@ -81,7 +85,7 @@ export function surfaceAt(x, z) {
   const a = JUMPS_AREA;
   if (x >= a.x0 && x <= a.x1 && z >= a.z0 && z <= a.z1) return SURFACES.dirt;
   if (STREETS.some((c) => Math.abs(x - c) < PAVED_HALF_WIDTH || Math.abs(z - c) < PAVED_HALF_WIDTH)) return SURFACES.asphalt;
-  if (x > 13 && x < 49 && z > -11 && z < -6) return SURFACES.asphalt; // bike shop forecourt
+  if (x > 13 && x < 61 && z > -24 && z < -6) return SURFACES.asphalt; // bike shop forecourt and garage floor
   return SURFACES.grass;
 }
 
