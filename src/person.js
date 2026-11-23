@@ -140,6 +140,9 @@ export function createPerson({
     return { shoulder, elbow, wrist, side };
   });
   person.userData.rightHand = arms[0].wrist; // side -1 is the person's right (they face +z)
+  person.userData.leftHand = arms[1].wrist;
+  // userData.leftHold: null, 'front' (holding something up in front) or 'eat' (to the mouth)
+  person.userData.leftHold = null;
 
   // ---- Animation ---------------------------------------------------------------------------
   let phase = 0;
@@ -198,6 +201,18 @@ export function createPerson({
 
   function shoulderWorld(arm, out) {
     return out.set(arm.side * SHOULDER.x, SHOULDER.y, 0).applyMatrix4(torso.matrixWorld);
+  }
+
+  // Left hand holding food up in front ('front'), or bringing it to the mouth ('eat')
+  function holdPose(arm, k) {
+    const hold = arm.side > 0 ? person.userData.leftHold : null;
+    if (!hold) return false;
+    const eat = hold === 'eat';
+    toX(arm.shoulder, eat ? -0.75 : -0.35, k);
+    arm.shoulder.rotation.z += ((eat ? -0.25 : 0.05) - arm.shoulder.rotation.z) * k; // hand in to the mouth
+    toX(arm.elbow, eat ? -2.25 : -1.25, k);
+    toX(arm.wrist, eat ? 0.4 : 0.2, k);
+    return true;
   }
 
   person.userData.animate = (dt, speed, pose = null) => {
@@ -288,6 +303,7 @@ export function createPerson({
       toX(torso, -0.12, k); // leaning back
       toX(head, 0.08, k);
       arms.forEach((arm) => {
+        if (holdPose(arm, k)) return; // eating on the sofa
         toX(arm.shoulder, -0.45, k);
         arm.shoulder.rotation.z += (arm.side * 0.12 - arm.shoulder.rotation.z) * k;
         toX(arm.elbow, -0.95, k); // hands resting on the thighs
@@ -334,6 +350,7 @@ export function createPerson({
     });
     arms.forEach((arm) => {
       const swing = arm.side * s; // arms swing opposite to their legs
+      if (holdPose(arm, k)) return;
       if (person.userData.carry && arm.side < 0) { // right hand: holding a basket by its handle
         toX(arm.shoulder, swing * 0.08 * amp, k);
         arm.shoulder.rotation.z += (-0.16 - arm.shoulder.rotation.z) * k; // a little out from the leg

@@ -17,9 +17,11 @@ import { productMesh, productName } from './shop.js';
 // The sofa: F to sit down facing the TV. The mattress: F after 18:00 to lie down and sleep
 // through the night to 06:00 (the screen fades to black and the clock jumps ahead).
 //
-// The fridge: walk up to it and press F. If you're carrying shopping (from the S-market),
+// The fridge (open/close sound: public/sounds/fridge-door.mp3): walk up to it and press F. If you're carrying shopping (from the S-market),
 // it all goes in the fridge, where it stands on the shelves; otherwise F opens or closes
-// the door. What's in the fridge is saved between visits (localStorage).
+// the door. With the door open, point at something (a ring cursor shows which) and press F
+// to take it in your left hand; F again eats it. What's in the fridge is saved between
+// visits (localStorage).
 //
 // hide: things above (the upper floors) to hide while you're inside, so the third-person
 // camera can see in. Returns { colliders, update, interact, isInside }.
@@ -276,12 +278,29 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
       if (tall > room) mesh.scale.setScalar(room / tall);
       mesh.position.set(-0.05, shelfYs[shelf] + 0.005, -fw / 2 + 0.09 + slot * ((fw - 0.18) / (slotsPerShelf - 1)));
       mesh.rotation.y = -Math.PI / 2;
+      mesh.userData.stockIndex = i;
       shown.add(mesh);
     });
   }
   showStock();
 
   let fridgeOpen = false;
+  // Opening and closing play the two halves of the door sound (public/sounds/fridge-door.mp3)
+  function setFridge(open) {
+    if (open === fridgeOpen) return;
+    fridgeOpen = open;
+    sounds.play(open ? 'open' : 'close');
+  }
+  let fridgeTarget = null; // the product you point at in the open fridge
+  let heldFood = null; // { id, mesh } in your left hand
+  let eating = 0; // s left of eating
+  const mouse = new THREE.Vector2();
+  let mouseSeen = false;
+  addEventListener('pointermove', (e) => {
+    mouse.set(e.clientX, e.clientY);
+    mouseSeen = true;
+  });
+  const projected = new THREE.Vector3();
   let openAmount = 0;
   let doorAmount = 0;
   let nearFridge = false;
@@ -316,7 +335,52 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     nearSofa = walking && !nearFridge && !nearTv && Math.abs(p.z - sofaFront.z) < 1.3 && p.x > x0 && p.x < sofaFront.x + 0.6;
     nearMattress = walking && Math.abs(p.x - MATTRESS.x) < 1.6 && p.z > wallZ && p.z < MATTRESS.z + 1.4;
     updateSleep(dt);
-    if (!nearFridge) fridgeOpen = false;
+    if (!nearFridge) setFridge(false);
+
+    // Pointing at a product in the open fridge: the one nearest the mouse on screen (or the
+    // middle of the screen in first person)
+    if (fridgeTarget) fridgeTarget.material.emissive.setHex(0x000000);
+    fridgeTarget = null;
+    if (fridgeOpen && openAmount > 0.6 && !heldFood && api.camera && !bag.length) {
+      const locked = !!document.pointerLockElement;
+      const mx = locked || !mouseSeen ? innerWidth / 2 : mouse.x;
+      const my = locked || !mouseSeen ? innerHeight / 2 : mouse.y;
+      let best = Infinity;
+      for (const mesh of shown.children) {
+        mesh.getWorldPosition(projected);
+        projected.y += 0.06;
+        projected.project(api.camera);
+        const sx = (projected.x + 1) / 2 * innerWidth;
+        const sy = (1 - projected.y) / 2 * innerHeight;
+        const d = Math.hypot(sx - mx, sy - my);
+        if (projected.z < 1 && d < best) {
+          best = d;
+          fridgeTarget = mesh;
+          fridgeTarget.userData.screen = { x: sx, y: sy };
+        }
+      }
+      if (fridgeTarget) fridgeTarget.material.emissive.setHex(0x3a3a20);
+    }
+
+    // Food in your left hand; eating it bite by bite
+    person.userData.leftHold = eating > 0 ? 'eat' : heldFood ? 'front' : null;
+    if (eating > 0) {
+      const before = eating;
+      eating -= dt;
+      // A bite at 1.0, 0.65 and 0.3 s left
+      for (const at of [1.0, 0.65, 0.3]) {
+        if (before > at && eating <= at && heldFood) {
+          heldFood.mesh.scale.multiplyScalar(0.68);
+          sounds.crunch();
+        }
+      }
+      if (eating <= 0 && heldFood) {
+        heldFood.mesh.removeFromParent();
+        message = `Nam! Söit: ${productName(heldFood.id)}`;
+        messageTime = 3;
+        heldFood = null;
+      }
+    }
     openAmount += ((fridgeOpen ? 1 : 0) - openAmount) * Math.min(1, dt * 6);
     doorHinge.rotation.y = -openAmount * 1.9; // swings out into the room
     inner.emissiveIntensity = openAmount * 0.6;
@@ -330,19 +394,24 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     if (sitting) prompt = sleep ? '' : 'F tai WASD – nouse ylös';
     if (nearFridge) {
       if (bag.length) prompt = `F – laita ostokset jääkaappiin (${bag.length})`;
+      else if (fridgeTarget) prompt = `F – ota ${productName(stock[fridgeTarget.userData.stockIndex])}`;
       else prompt = fridgeOpen ? 'F – sulje jääkaappi' : 'F – avaa jääkaappi';
     }
+    if (heldFood && !sleep) prompt = eating > 0 ? 'Nam nam…' : `F – syö ${productName(heldFood.id)}`;
     ui.render({
       prompt,
       message: messageTime > 0 ? message : '',
       contents: nearFridge && (fridgeOpen || openAmount > 0.1) ? stock : null,
     });
+    ui.cursor(fridgeTarget ? fridgeTarget.userData.screen : null,
+      fridgeTarget ? productName(stock[fridgeTarget.userData.stockIndex]) : '');
   }
 
   // F at the fridge. Returns true if used.
   // ---- Sleeping: on the mattress after 18:00, through the night to 06:00 ----
   // clock: the day/night state { hour, day } (set by main.js once it exists)
-  const api = { clock: null };
+  const api = { clock: null, camera: null, person: null };
+  const sounds = createSounds();
   const canSleep = () => !api.clock || api.clock.hour >= 18 || api.clock.hour < 6;
   const clockText = () => {
     const h = api.clock?.hour ?? 0;
@@ -384,6 +453,28 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
   // player: { sit(seat), standUp(), sitting, seat, position } for the sofa and the mattress
   function interact(bag, player) {
     if (sleep) return true;
+    // Holding food: eat it (anywhere, even sitting on the sofa)
+    if (heldFood) {
+      if (eating <= 0) eating = 1.2;
+      return true;
+    }
+    // Take what you point at in the open fridge into your left hand
+    if (nearFridge && fridgeOpen && fridgeTarget && !bag.length && api.person) {
+      const index = fridgeTarget.userData.stockIndex;
+      const id = stock.splice(index, 1)[0];
+      saveFridge(stock);
+      showStock();
+      fridgeTarget = null;
+      const mesh = productMesh(id);
+      mesh.scale.setScalar(0.85);
+      mesh.position.set(0, -0.12, 0.03);
+      mesh.rotation.set(Math.PI / 2, 0, 0); // stands up out of the fist
+      api.person.userData.leftHand.add(mesh);
+      heldFood = { id, mesh };
+      message = `Otit: ${productName(id)}`;
+      messageTime = 2;
+      return true;
+    }
     if (player?.sitting) {
       const seat = player.seat;
       if (seat.lie) player.standUp({ x: MATTRESS.x, z: MATTRESS.z + 1.0, yaw: 0 });
@@ -418,11 +509,11 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
       stock.push(...bag.splice(0));
       saveFridge(stock);
       showStock();
-      fridgeOpen = true;
+      setFridge(true);
       message = `Jääkaappiin: ${n} ${n === 1 ? 'tuote' : 'tuotetta'}`;
       messageTime = 3;
     } else {
-      fridgeOpen = !fridgeOpen;
+      setFridge(!fridgeOpen);
     }
     return true;
   }
@@ -529,6 +620,53 @@ function plateTexture() {
   });
 }
 
+// ---- Sounds: the fridge door (two halves of one recording) and eating ----------------------
+function createSounds() {
+  let ctx = null;
+  let buffer = null;
+  const ready = () => {
+    if (ctx) return ctx;
+    ctx = new AudioContext();
+    fetch('/sounds/fridge-door.mp3').then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b))
+      .then((decoded) => { buffer = decoded; }).catch((err) => console.error('Fridge sound failed', err));
+    return ctx;
+  };
+  addEventListener('keydown', ready, { once: true }); // audio may only start after a key press
+  // [start, end] in the recording: the door opening, then closing with a thud
+  const PARTS = { open: [0.3, 1.7], close: [3.6, 5.3] };
+  return {
+    play(part) {
+      const c = ready();
+      if (!buffer) return;
+      const [a, b] = PARTS[part];
+      const src = c.createBufferSource();
+      src.buffer = buffer;
+      const gain = c.createGain();
+      gain.gain.setValueAtTime(0.9, c.currentTime + (b - a) - 0.15);
+      gain.gain.linearRampToValueAtTime(0, c.currentTime + (b - a)); // no click at the cut
+      src.connect(gain).connect(c.destination);
+      src.start(0, a, b - a);
+    },
+    crunch() {
+      const c = ready();
+      const len = 0.09;
+      const noise = c.createBuffer(1, Math.ceil(c.sampleRate * len), c.sampleRate);
+      const d = noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2 * (Math.random() < 0.3 ? 1 : 0.4);
+      const src = c.createBufferSource();
+      src.buffer = noise;
+      const band = c.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = 1800 + Math.random() * 1500;
+      band.Q.value = 0.8;
+      const gain = c.createGain();
+      gain.gain.value = 0.5;
+      src.connect(band).connect(gain).connect(c.destination);
+      src.start();
+    },
+  };
+}
+
 // ---- Screen: fridge prompt and what's inside -----------------------------------------------
 function createUi() {
   const prompt = document.createElement('div');
@@ -549,9 +687,29 @@ function createUi() {
     background: 'rgba(240,248,252,0.94)', color: '#1a1a1a', font: '13px system-ui, sans-serif',
     boxShadow: '0 4px 16px rgba(0,0,0,0.25)', pointerEvents: 'none', display: 'none',
   });
-  document.body.append(prompt, note, panel);
+  // Ring cursor on the product you point at in the fridge, with its name
+  const ring = document.createElement('div');
+  Object.assign(ring.style, {
+    position: 'fixed', width: '18px', height: '18px', marginLeft: '-11px', marginTop: '-11px', borderRadius: '50%',
+    border: '2px solid #fff', boxShadow: '0 0 0 1.5px rgba(60,45,30,0.9), inset 0 0 0 1.5px rgba(60,45,30,0.9)',
+    pointerEvents: 'none', display: 'none',
+  });
+  const tag = document.createElement('div');
+  Object.assign(tag.style, {
+    position: 'fixed', transform: 'translate(-50%, 14px)', padding: '2px 7px', borderRadius: '4px',
+    background: 'rgba(60,45,30,0.9)', color: '#fff', font: '12px system-ui, sans-serif', whiteSpace: 'nowrap',
+    pointerEvents: 'none', display: 'none',
+  });
+  document.body.append(prompt, note, panel, ring, tag);
   let last = null;
   return {
+    cursor(at, text = '') {
+      ring.style.display = tag.style.display = at ? 'block' : 'none';
+      if (!at) return;
+      ring.style.left = tag.style.left = `${at.x}px`;
+      ring.style.top = tag.style.top = `${at.y}px`;
+      if (tag.textContent !== text) tag.textContent = text;
+    },
     render({ prompt: p, message, contents }) {
       prompt.textContent = p;
       prompt.style.display = p ? 'block' : 'none';

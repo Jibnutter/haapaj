@@ -25,6 +25,8 @@ const world = createWorld(scene);
 const player = createPlayer(scene, camera, world);
 const dayNight = createDayNight(scene, world, renderer);
 world.apartment.clock = dayNight.state; // sleeping moves the clock to the morning
+world.apartment.camera = camera; // for pointing at things in the fridge
+world.apartment.person = player.person; // food is held in this person's hand
 const post = createPostProcessing(renderer, scene, camera);
 // The apartment TV plays "KEESH 3" by Keesh (YouTube)
 const tv = createTv(renderer, scene, camera, {

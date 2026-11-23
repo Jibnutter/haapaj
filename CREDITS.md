@@ -19,3 +19,9 @@
   from [Sketchfab](https://sketchfab.com/3d-models/sleeping-bag-matress-717e9992868a4ecca4643fabaa54bd2f),
   licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
   Used unmodified; scaled and laid on the apartment floor at runtime.
+
+## Sounds
+
+- **Fridge door** (`public/sounds/fridge-door.mp3`): "Door opening and close" from
+  [Myinstants](https://www.myinstants.com/en/instant/door-opening-and-close-97972/) (license not stated there).
+  The opening and closing halves are played separately.
