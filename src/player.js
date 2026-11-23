@@ -7,6 +7,7 @@ import { createEngineSound } from './engine-sound.js';
 import { createGarageMenu } from './garage-menu.js';
 import { BIKES } from './bikes.js';
 import { createShop } from './shop.js';
+import { createFootsteps } from './footsteps.js';
 
 const WALK_SPEED = 4; // m/s
 const RUN_SPEED = 8; // m/s, hold Shift
@@ -82,6 +83,8 @@ export function createPlayer(scene, camera, world) {
   addEventListener('blur', () => keys.clear());
 
   const hud = createHud();
+  const footsteps = createFootsteps();
+  let stride = 0; // m walked since the last footstep
   const shop = createShop(scene, world.smarket, camera);
   world.colliders.push(...shop.colliders); // the clerk
   const sound = createEngineSound();
@@ -156,6 +159,8 @@ export function createPlayer(scene, camera, world) {
 
     move.set(0, 0, 0).addScaledVector(forward, z).addScaledVector(side, x);
     let speed = 0;
+    const fromX = person.position.x;
+    const fromZ = person.position.z;
     if (move.lengthSq() > 0) {
       move.normalize();
       speed = pressed('ShiftLeft', 'ShiftRight') ? RUN_SPEED : WALK_SPEED;
@@ -179,6 +184,21 @@ export function createPlayer(scene, camera, world) {
 
     person.position.y = world.heightAt(person.position.x, person.position.z);
     person.userData.animate(dt, speed);
+
+    // Footsteps by the distance actually covered (walking into a wall makes no steps),
+    // sounding like whatever is underfoot
+    const moved = Math.hypot(person.position.x - fromX, person.position.z - fromZ);
+    if (moved < 1e-4) {
+      stride = Math.min(stride, 0.5); // the first step comes soon after you start
+    } else {
+      const running = speed > WALK_SPEED;
+      stride += moved;
+      const length = running ? 1.25 : 0.78;
+      if (stride >= length) {
+        stride -= length;
+        footsteps.step(world.footMaterial(person.position.x, person.position.z), running ? 1 : 0.65);
+      }
+    }
   }
 
   function bikeInput() {

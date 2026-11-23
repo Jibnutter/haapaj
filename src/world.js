@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WORLD_SIZE, onRoad } from './config.js';
+import { WORLD_SIZE, onRoad, ROAD_WIDTH, STREETS_X, STREETS_Z, AVENUES, avenueDistance } from './config.js';
 import { createRoads, pavingMaterial } from './roads.js';
 import { flatRect } from './surfaces.js';
 import { createBuilding, createBikeShop, createGarage, createSMarket } from './buildings.js';
@@ -95,7 +95,23 @@ export function createWorld(scene) {
   const forest = createForest(scene);
   const colliders = [...special, ...town.colliders, ...forest.colliders];
 
-  return { sun, hemi, colliders, heightAt, surfaceAt, town, garage, smarket, apartment, pizzeria, apartmentHide: [squareTop.group] };
+  // What your feet are on, for footstep sounds (see footsteps.js)
+  function footMaterial(x, z) {
+    const p = { x, z };
+    if (apartment.isInside(p)) return 'wood';
+    if (smarket.isInside(p) || pizzeria.isInside(p)) return 'tile';
+    if (x > 49 && x < 61 && z > -24 && z < -11) return 'concrete'; // the bike shop's garage
+    const a = JUMPS_AREA;
+    if (x >= a.x0 && x <= a.x1 && z >= a.z0 && z <= a.z1) return 'dirt';
+    const half = ROAD_WIDTH / 2;
+    if (STREETS_X.some((c) => Math.abs(x - c) < half) || STREETS_Z.some((c) => Math.abs(z - c) < half)
+      || AVENUES.some((av) => avenueDistance(x, z, av) < half)) return 'asphalt';
+    if (onRoad(x, z)) return 'pavement'; // sidewalks
+    if ((x > 13 && x < 61 && z > -11 && z < -6) || (x > -12 && x < -6 && z > -33 && z < -13)) return 'pavement'; // forecourts
+    return 'grass';
+  }
+
+  return { sun, hemi, colliders, heightAt, surfaceAt, footMaterial, town, garage, smarket, apartment, pizzeria, apartmentHide: [squareTop.group] };
 }
 
 // Tyre grip (friction coefficient) and rolling resistance of the ground at a point
