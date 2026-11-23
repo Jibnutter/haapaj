@@ -203,6 +203,7 @@ renderer.setAnimationLoop(() => {
     else updateFirstPerson(dt);
   }
   world.garage.update(focus, !!garageView);
+  world.smarket.update(focus, !usingOrbit);
 
   // Day and night: sky, sun/moon, and everything that lights up in the dark
   const night = dayNight.update(dt, focus, camera.position);

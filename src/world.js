@@ -11,7 +11,7 @@ export { WORLD_SIZE };
 // Map layout (north is -z, east is +x; seen from the start the camera looks north).
 // The center of town is hand-made, around the crossroads at (0, 0):
 //
-//   [ square building ]S| [      BIKE SHOP      ][GARAGE]     S = S-market on its east side
+//   [ square bldg ][S]  | [      BIKE SHOP      ][GARAGE]     S = S-market, ride in from the east
 //   --------------------+-----------------------   east-west road
 //   [ crooked building] | [ dirt jumps          ]
 //                       north-south road
@@ -53,8 +53,9 @@ export function createWorld(scene) {
 
   // Buildings (each one also becomes a solid collider)
   const special = [
-    // North-west: square building with its door facing the crossing
-    createBuilding(scene, { x: -23, z: -23, width: 22, depth: 22, height: 10.5, wall: '#d9c9a3', front: 'south' }),
+    // North-west: square building. Its ground floor is split: the west part has the door
+    // facing the crossing, the east part is the S-market (below)
+    createBuilding(scene, { x: -28, z: -23, width: 12, depth: 22, height: 3.5, parapet: false, wall: '#d9c9a3', front: 'south' }),
     // North-east: the bike shop along the road
     createBikeShop(scene, { x: 31, z: -18, width: 36, depth: 14, height: 6 }),
     // South-west: slightly crooked building, like in the sketch
@@ -64,9 +65,14 @@ export function createWorld(scene) {
     }),
   ].map((b) => b.collider);
 
-  // S-market on the ground floor of the square building's east side, facing the
-  // north-south road, with paving from the sidewalk up to the door
-  createSMarket(scene, { x: -12, z: -23, rot: Math.PI / 2, length: 20 });
+  // The square building's upper floors, over its whole footprint (no collider: they're
+  // above your head), and the S-market in the east part of its ground floor, facing the
+  // north-south road, with paving from the sidewalk up to the door. You can ride in.
+  const squareTop = createBuilding(scene, {
+    x: -23, z: -23, width: 22, depth: 22, height: 10.5, base: 3.5, door: false, wall: '#d9c9a3',
+  });
+  const smarket = createSMarket(scene, { x0: -22, x1: -12, z0: -34, z1: -12, hide: [squareTop.group] });
+  special.push(...smarket.colliders);
   scene.add(flatRect(-12, -33, -6, -13, 0.04, pavingMaterial()));
 
   // Garage on the east end of the bike shop: drive in to pick a moped
@@ -77,7 +83,7 @@ export function createWorld(scene) {
   const town = createTown(scene);
   const colliders = [...special, ...town.colliders];
 
-  return { sun, hemi, colliders, heightAt, surfaceAt, town, garage };
+  return { sun, hemi, colliders, heightAt, surfaceAt, town, garage, smarket };
 }
 
 // Tyre grip (friction coefficient) and rolling resistance of the ground at a point
@@ -91,7 +97,7 @@ export function surfaceAt(x, z) {
   if (x >= a.x0 && x <= a.x1 && z >= a.z0 && z <= a.z1) return SURFACES.dirt;
   if (STREETS.some((c) => Math.abs(x - c) < PAVED_HALF_WIDTH || Math.abs(z - c) < PAVED_HALF_WIDTH)) return SURFACES.asphalt;
   if (x > 13 && x < 61 && z > -24 && z < -6) return SURFACES.asphalt; // bike shop forecourt and garage floor
-  if (x > -12 && x < -6 && z > -33 && z < -13) return SURFACES.asphalt; // in front of the S-market
+  if (x > -22 && x < -6 && z > -33 && z < -13) return SURFACES.asphalt; // S-market floor and the paving in front
   return SURFACES.grass;
 }
 

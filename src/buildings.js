@@ -5,9 +5,10 @@ const WINDOW_SPACING = 3.5; // m per window column
 
 // A simple building: walls with windows, a flat roof with a low edge, and a door.
 // front: which side the door is on, 'north' (-z), 'south' (+z), 'east' (+x) or 'west' (-x),
-// before rotation. Returns { group, collider } where collider is used by collision.js.
+// before rotation. base: where the walls start, for upper floors over something else.
+// Returns { group, collider } where collider is used by collision.js.
 export function createBuilding(scene, {
-  x, z, width, depth, height, rot = 0,
+  x, z, width, depth, height, rot = 0, base = 0, parapet = true, door: hasDoor = true,
   wall = '#d9c9a3', trim = '#6b5a45', glass = '#3d5a73', front = 'south', windows = true,
 }) {
   const group = new THREE.Group();
@@ -16,12 +17,13 @@ export function createBuilding(scene, {
   scene.add(group);
 
   // Walls: BoxGeometry face order is +x, -x, +y, -y, +z, -z
-  const sideMat = windows ? wallMaterial(wall, glass, depth, height) : new THREE.MeshStandardMaterial({ color: wall, roughness: 0.85 });
-  const frontMat = windows ? wallMaterial(wall, glass, width, height) : sideMat;
+  const wallHeight = height - base;
+  const sideMat = windows ? wallMaterial(wall, glass, depth, wallHeight) : new THREE.MeshStandardMaterial({ color: wall, roughness: 0.85 });
+  const frontMat = windows ? wallMaterial(wall, glass, width, wallHeight) : sideMat;
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x5a5a5e, roughness: 0.9 });
-  const box = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth),
+  const box = new THREE.Mesh(new THREE.BoxGeometry(width, wallHeight, depth),
     [sideMat, sideMat, roofMat, roofMat, frontMat, frontMat]);
-  box.position.y = height / 2;
+  box.position.y = base + wallHeight / 2;
   box.castShadow = true;
   box.receiveShadow = true;
   group.add(box);
@@ -29,6 +31,7 @@ export function createBuilding(scene, {
   // Roof edge (parapet)
   const trimMat = new THREE.MeshStandardMaterial({ color: trim, roughness: 0.8 });
   const edge = (w, d, px, pz) => {
+    if (!parapet) return;
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.6, d), trimMat);
     m.position.set(px, height + 0.3, pz);
     m.castShadow = true;
@@ -40,6 +43,7 @@ export function createBuilding(scene, {
   edge(0.3, depth, -width / 2, 0);
 
   // Door
+  if (!hasDoor) return { group, collider: { x, z, hw: width / 2, hd: depth / 2, rot } };
   const door = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.5, 0.12),
     new THREE.MeshStandardMaterial({ color: trim, roughness: 0.6 }));
   door.position.y = 1.25;
@@ -271,64 +275,209 @@ function createGarageSignTexture() {
   return tex;
 }
 
-// An S-market grocery store on the ground floor of a building's wall: shop windows, a
-// glass entrance in the middle, and a navy sign band above with the store's logo.
-// x, z: the middle of the wall at ground level. rot: the direction the store faces
-// (0 = +z, Math.PI / 2 = +x). length: how much of the wall the store covers.
-export function createSMarket(scene, { x, z, rot = 0, length = 20, height = 3.5 }) {
+// An S-market grocery store you can walk or ride into, filling a building's ground floor
+// from x0 to x1 and z0 to z1 (outside edges). The shop front faces east (+x) at x1, with an
+// open doorway in the middle. Inside: shelves, fridges along the back wall, a checkout and
+// ceiling lights. hide: things to hide while the player is inside (the floors above), so
+// the third-person camera can see in. Returns { colliders, update(focus), isInside(p) }.
+export function createSMarket(scene, { x0, x1, z0, z1, height = 3.5, wall = '#d9c9a3', glass = '#3d5a73', hide = [] }) {
   const group = new THREE.Group();
-  group.position.set(x, 0, z);
-  group.rotation.y = rot;
   scene.add(group);
+  const colliders = [];
+  const T = 1; // side walls, as thick as the gap between the shop front and the corners
+  const F = 0.3; // shop front
+  const zc = (z0 + z1) / 2;
+  const door = 3; // doorway width
+  const doorHeight = 2.6;
 
-  const add = (w, h, d, px, py, pz, material) => {
+  const box = (w, h, d, x, y, z, material, solid = false) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-    m.position.set(px, py, pz);
+    m.position.set(x, y, z);
     m.castShadow = true;
     m.receiveShadow = true;
     group.add(m);
+    if (solid) colliders.push({ x, z, hw: w / 2, hd: d / 2, rot: 0 });
     return m;
   };
+  const plain = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...extra });
+  const white = plain(0xf2f2ee);
+  const frame = plain(0x3a3d40, { roughness: 0.6, metalness: 0.4 });
 
-  // White panel covering the ground floor, with the windows and door set into it
-  add(length, height, 0.1, 0, height / 2, 0.05, new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.8 }));
+  // Side walls: windows outside like the rest of the building, plain inside
+  const outside = wallMaterial(wall, glass, x1 - x0, height);
+  const w = x1 - x0;
+  // BoxGeometry faces: +x, -x, +y, -y, +z, -z
+  box(w, height, T, (x0 + x1) / 2, height / 2, z0 + T / 2, [white, white, white, white, white, outside], true);
+  box(w, height, T, (x0 + x1) / 2, height / 2, z1 - T / 2, [white, white, white, white, outside, white], true);
+  // Back wall lining, over the windowed wall of the building behind it
+  box(0.05, height, z1 - z0 - 2 * T, x0 + 0.025, height / 2, zc, white);
 
-  // Shop windows on both sides of the entrance, lit from inside
-  const glass = new THREE.MeshStandardMaterial({
+  // Shop front: white panels with shop windows either side of the doorway, and a
+  // header over it
+  const glassMat = new THREE.MeshStandardMaterial({
     color: 0xbfd9e6, emissive: 0xfff3d6, emissiveIntensity: 0.25, roughness: 0.1, metalness: 0.3,
   });
-  const frame = new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.6, metalness: 0.4 });
-  const doorW = 2.6;
-  const winW = (length - doorW) / 2 - 1.4;
-  for (const s of [-1, 1]) {
-    const cx = s * (doorW / 2 + 0.7 + winW / 2);
-    add(winW, 2.2, 0.06, cx, 1.45, 0.13, glass);
-    add(winW + 0.2, 0.1, 0.1, cx, 0.3, 0.14, frame);
-    add(winW + 0.2, 0.1, 0.1, cx, 2.6, 0.14, frame);
-  }
+  const fx = x1 - F / 2;
+  const panel = (za, zb) => {
+    const len = zb - za;
+    const mz = (za + zb) / 2;
+    box(F, height, len, fx, height / 2, mz, white, true);
+    box(0.06, 2.2, len - 1.2, x1 + 0.03, 1.45, mz, glassMat);
+    box(0.1, 0.1, len - 1, x1 + 0.05, 0.3, mz, frame);
+    box(0.1, 0.1, len - 1, x1 + 0.05, 2.6, mz, frame);
+  };
+  panel(z0 + T, zc - door / 2);
+  panel(zc + door / 2, z1 - T);
+  box(F, height - doorHeight, door, fx, (height + doorHeight) / 2, zc, white);
+  box(0.15, 0.15, door + 0.2, x1 + 0.02, doorHeight, zc, frame);
+  for (const s of [-1, 1]) box(0.15, doorHeight, 0.15, x1 + 0.02, doorHeight / 2, zc + s * (door / 2 + 0.05), frame);
+  // The sliding glass doors, slid open behind the panels
+  for (const s of [-1, 1]) box(0.05, 2.4, door / 2, x1 - F - 0.1, 1.2, zc + s * (door * 0.75), glassMat);
 
-  // Sliding glass doors, slightly apart, in a dark frame
-  for (const s of [-1, 1]) add(doorW / 2 - 0.15, 2.4, 0.05, s * (doorW / 4 + 0.08), 1.25, 0.15, glass);
-  add(doorW + 0.3, 0.15, 0.12, 0, 2.5, 0.15, frame);
-  for (const s of [-1, 1]) add(0.12, 2.5, 0.12, s * (doorW / 2 + 0.1), 1.25, 0.15, frame);
-
-  // Navy sign band along the top, with the white logo sign over the door
-  const navy = new THREE.MeshStandardMaterial({ color: 0x054373, roughness: 0.6 });
-  add(length + 0.4, 1.3, 0.3, 0, height - 0.05, 0.2, navy);
+  // Navy sign band along the top, with the logo over the door
+  const navy = plain(0x054373, { roughness: 0.6 });
+  box(0.3, 1.3, z1 - z0 - 1.6, x1 + 0.2, height - 0.05, zc, navy);
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.1), new THREE.MeshStandardMaterial({
     map: createSMarketSignTexture(), emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.5,
   }));
   sign.material.emissiveMap = sign.material.map;
-  sign.position.set(0, height - 0.05, 0.36);
+  sign.position.set(x1 + 0.36, height - 0.05, zc);
+  sign.rotation.y = Math.PI / 2;
   group.add(sign);
 
-  // Doormat
-  const mat = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.4).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-  mat.position.set(0, 0.06, 0.9);
+  // Floor tiles, a doormat and a white ceiling with light panels
+  const floorMat = new THREE.MeshStandardMaterial({
+    map: floorTexture(), roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+  });
+  const floorGeo = new THREE.PlaneGeometry(w, z1 - z0 - 2 * T).rotateX(-Math.PI / 2);
+  floorGeo.attributes.uv.array.forEach((v, i, arr) => (arr[i] = v * (i % 2 ? (z1 - z0 - 2 * T) : w) / 0.6));
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.position.set((x0 + x1) / 2, 0.05, zc);
+  floor.receiveShadow = true;
+  group.add(floor);
+  const mat = new THREE.Mesh(new THREE.PlaneGeometry(1.6, door).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 1, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }));
+  mat.position.set(x1 - 1.2, 0.06, zc);
   group.add(mat);
+  const ceiling = box(w, 0.1, z1 - z0 - 2 * T, (x0 + x1) / 2, height - 0.05, zc, white);
+  const lightPanel = plain(0xffffff, { emissive: 0xfffaf0, emissiveIntensity: 1.6 });
+  const lightPanels = [];
+  for (let x = x0 + 2; x < x1 - 1; x += 3) {
+    for (const dz of [-6, 0, 6]) lightPanels.push(box(1.2, 0.05, 0.4, x, height - 0.12, zc + dz, lightPanel));
+  }
+  for (const dz of [-5, 5]) {
+    const lamp = new THREE.PointLight(0xfff6e8, 14, 14, 1.3);
+    lamp.position.set((x0 + x1) / 2, height - 0.4, zc + dz);
+    group.add(lamp);
+  }
 
-  return group;
+  // Fridges along the back wall, lit from inside, leaving room at both ends
+  const fridgeBody = plain(0xe8e8e8, { roughness: 0.5 });
+  const fridgeGlass = new THREE.MeshStandardMaterial({
+    map: productTexture(true), emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.2,
+  });
+  fridgeGlass.emissiveMap = fridgeGlass.map;
+  const fridgeLen = z1 - z0 - 2 * T - 3;
+  box(0.8, 2.1, fridgeLen, x0 + 0.45, 1.05, zc, fridgeBody, true);
+  const fridgeFront = new THREE.Mesh(new THREE.PlaneGeometry(fridgeLen - 0.4, 1.7), fridgeGlass);
+  fridgeFront.material.map.repeat.set(Math.round(fridgeLen / 2), 1);
+  fridgeFront.position.set(x0 + 0.86, 1.1, zc);
+  fridgeFront.rotation.y = Math.PI / 2;
+  group.add(fridgeFront);
+
+  // Shelf rows running front to back, with a wide aisle down the middle from the door
+  const shelfBody = plain(0xdcdcdc, { roughness: 0.6 });
+  const goods = new THREE.MeshStandardMaterial({ map: productTexture(false), roughness: 0.8 });
+  const shelfLen = 4.5;
+  const sx = x0 + 2.2 + shelfLen / 2;
+  for (const dz of [-7.5, -4.2, 4.2, 7.5]) {
+    const z = zc + dz;
+    box(shelfLen, 1.7, 0.9, sx, 0.85, z, shelfBody, true);
+    for (const side of [-1, 1]) {
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(shelfLen - 0.1, 1.5), goods);
+      face.position.set(sx, 0.85, z + side * 0.46);
+      if (side < 0) face.rotation.y = Math.PI;
+      group.add(face);
+    }
+  }
+
+  // Checkout by the door: a counter with a black belt and a till
+  const cx = x1 - 2.3;
+  const cz = zc - 4.6;
+  box(0.9, 0.9, 2.4, cx, 0.45, cz, plain(0x054373), true);
+  box(0.6, 0.04, 2.2, cx, 0.92, cz, plain(0x161616));
+  box(0.35, 0.3, 0.3, cx, 1.1, cz + 0.9, plain(0x2a2a2a));
+
+  // While the player is inside, hide the floors above and the ceiling so the third-person
+  // camera can see in. keepRoof: the camera is first person, inside the room already.
+  const isInside = (p) => p.x > x0 && p.x < x1 && p.z > z0 + T && p.z < z1 - T;
+  function update(focus, keepRoof = false) {
+    const show = keepRoof || !isInside(focus);
+    for (const o of [...hide, ceiling, ...lightPanels]) o.visible = show;
+  }
+
+  return { colliders, update, isInside };
+}
+
+// Light floor tiles with grey grout, one tile per texture
+function floorTexture() {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#d8d6cf';
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = '#b5b2a9';
+  ctx.fillRect(0, 0, size, 2);
+  ctx.fillRect(0, 0, 2, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+// Shelves full of colorful packages (or bottles and cartons behind fridge glass)
+function productTexture(fridge) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d');
+  const colors = fridge
+    ? ['#ffffff', '#e8f1ff', '#2f74c0', '#f2c230', '#d84a3a', '#5aa846', '#ffffff', '#86c5e8']
+    : ['#d84a3a', '#f2c230', '#2f74c0', '#5aa846', '#e8853a', '#8c4bb5', '#f4f0e6', '#2a2a2a', '#c9302c', '#1f9e8f'];
+  ctx.fillStyle = fridge ? '#cfe3ee' : '#8a8a8a';
+  ctx.fillRect(0, 0, 256, 192);
+  const rows = 4;
+  const rowH = 192 / rows;
+  for (let r = 0; r < rows; r++) {
+    const y0 = r * rowH;
+    ctx.fillStyle = fridge ? '#b8ccd8' : '#c8c8c8'; // shelf edge
+    ctx.fillRect(0, y0 + rowH - 5, 256, 5);
+    let x = 3;
+    while (x < 250) {
+      const pw = 10 + Math.random() * 18;
+      const ph = rowH * (0.45 + Math.random() * 0.4);
+      ctx.fillStyle = colors[Math.floor(Math.random() * colors.length)];
+      ctx.fillRect(x, y0 + rowH - 5 - ph, Math.min(pw, 253 - x), ph);
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; // label
+      ctx.fillRect(x + 2, y0 + rowH - 5 - ph * 0.6, Math.min(pw, 253 - x) - 4, ph * 0.2);
+      x += pw + 2;
+    }
+  }
+  if (fridge) { // glass doors
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.fillRect(0, 0, 256, 192);
+    ctx.fillStyle = '#9aa3ab';
+    ctx.fillRect(0, 0, 4, 192);
+    ctx.fillRect(126, 0, 4, 192);
+    ctx.fillRect(252, 0, 4, 192);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
 }
 
 // The S-market logo: a navy, slanted S band with a thin white line along its middle,
