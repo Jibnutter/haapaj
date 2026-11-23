@@ -22,7 +22,8 @@ import { productMesh, productName } from './shop.js';
 // The fridge (open/close sound: public/sounds/fridge-door.mp3): walk up to it and press F. If you're carrying shopping (from the S-market),
 // it all goes in the fridge, where it stands on the shelves; otherwise F opens or closes
 // the door. With the door open, point at something (a ring cursor shows which) and press F
-// to take it in your left hand; F again eats it. What's in the fridge is saved between
+// to take it in your left hand. At the fridge, F puts it back (G eats it there); anywhere
+// else F eats it. What's in the fridge is saved between
 // visits (localStorage).
 //
 // hide: things above (the upper floors) to hide while you're inside, so the third-person
@@ -473,7 +474,12 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
       else if (fridgeTarget) prompt = `F – ota ${productName(stock[fridgeTarget.userData.stockIndex])}`;
       else prompt = fridgeOpen ? 'F – sulje jääkaappi' : 'F – avaa jääkaappi';
     }
-    if (heldFood && !sleep) prompt = eating > 0 ? 'Nam nam…' : `F – syö ${productName(heldFood.id)}`;
+    if (heldFood && !sleep) {
+      const name = productName(heldFood.id);
+      if (eating > 0) prompt = 'Nam nam…';
+      else if (nearFridge) prompt = `F – laita ${name} takaisin · G – syö`;
+      else prompt = `F – syö ${name}`;
+    }
     ui.render({
       prompt,
       message: messageTime > 0 ? message : '',
@@ -526,12 +532,30 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     }
   }
 
+  function eat() {
+    if (heldFood && eating <= 0) eating = 1.2;
+    return !!heldFood;
+  }
+  // The food in your hand goes back in the fridge (the door opens if it was shut)
+  function putBack() {
+    stock.push(heldFood.id);
+    saveFridge(stock);
+    heldFood.mesh.removeFromParent();
+    message = `${productName(heldFood.id)} takaisin jääkaappiin`;
+    messageTime = 2;
+    heldFood = null;
+    showStock();
+    setFridge(true);
+  }
+
   // player: { sit(seat), standUp(), sitting, seat, position } for the sofa and the mattress
   function interact(bag, player) {
     if (sleep) return true;
-    // Holding food: eat it (anywhere, even sitting on the sofa)
+    // Holding food: at the fridge, put it back; anywhere else, eat it (even on the sofa)
     if (heldFood) {
-      if (eating <= 0) eating = 1.2;
+      if (eating > 0) return true;
+      if (nearFridge) putBack();
+      else eat();
       return true;
     }
     // Take what you point at in the open fridge into your left hand
@@ -595,7 +619,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
   }
 
   return Object.assign(api, {
-    colliders, update, interact, isInside, group, get stock() { return stock; },
+    colliders, update, interact, eat, isInside, group, get stock() { return stock; },
     tv: { screen, get on() { return tvOn; } },
   });
 }
