@@ -272,7 +272,7 @@ function createGarageSignTexture() {
 }
 
 // An S-market grocery store on the ground floor of a building's wall: shop windows, a
-// glass entrance in the middle, and a green sign band above with the store's name.
+// glass entrance in the middle, and a navy sign band above with the store's logo.
 // x, z: the middle of the wall at ground level. rot: the direction the store faces
 // (0 = +z, Math.PI / 2 = +x). length: how much of the wall the store covers.
 export function createSMarket(scene, { x, z, rot = 0, length = 20, height = 3.5 }) {
@@ -312,14 +312,14 @@ export function createSMarket(scene, { x, z, rot = 0, length = 20, height = 3.5 
   add(doorW + 0.3, 0.15, 0.12, 0, 2.5, 0.15, frame);
   for (const s of [-1, 1]) add(0.12, 2.5, 0.12, s * (doorW / 2 + 0.1), 1.25, 0.15, frame);
 
-  // Green sign band along the top, with the name over the door
-  const green = new THREE.MeshStandardMaterial({ color: 0x00843d, roughness: 0.6 });
-  add(length + 0.4, 0.9, 0.3, 0, height - 0.1, 0.2, green);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.1), new THREE.MeshStandardMaterial({
+  // Navy sign band along the top, with the white logo sign over the door
+  const navy = new THREE.MeshStandardMaterial({ color: 0x054373, roughness: 0.6 });
+  add(length + 0.4, 1.3, 0.3, 0, height - 0.05, 0.2, navy);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.1), new THREE.MeshStandardMaterial({
     map: createSMarketSignTexture(), emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.5,
   }));
   sign.material.emissiveMap = sign.material.map;
-  sign.position.set(0, height - 0.1, 0.36);
+  sign.position.set(0, height - 0.05, 0.36);
   group.add(sign);
 
   // Doormat
@@ -331,35 +331,55 @@ export function createSMarket(scene, { x, z, rot = 0, length = 20, height = 3.5 
   return group;
 }
 
-// White "S-market" on green, with the round S badge in front
+// The S-market logo: a navy, slanted S band with a thin white line along its middle,
+// then MARKET in heavy italic capitals, on white. Drawn in the coordinates of a 500 px
+// wide reference logo and scaled to fit the canvas.
 function createSMarketSignTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
-  canvas.height = 188;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#00843d';
+  const blue = '#054373';
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.textBaseline = 'middle';
-  ctx.font = 'bold 120px "Arial Black", Impact, sans-serif';
-  const text = 'S-market';
-  const r = 70;
-  const gap = 30;
-  const total = r * 2 + gap + ctx.measureText(text).width;
-  let x = (canvas.width - total) / 2;
-  const cy = canvas.height / 2;
-  // Badge: white circle with a green S
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(x + r, cy, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#00843d';
-  ctx.textAlign = 'center';
-  ctx.font = 'bold 120px "Arial Black", Impact, sans-serif';
-  ctx.fillText('S', x + r, cy + 6);
-  x += r * 2 + gap;
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText(text, x, cy + 6);
+
+  // Logo box in reference coordinates: x 8..480, y 110..222
+  const k = Math.min((canvas.width - 80) / 472, (canvas.height - 40) / 112);
+  ctx.translate((canvas.width - 472 * k) / 2 - 8 * k, (canvas.height - 112 * k) / 2 - 110 * k);
+  ctx.scale(k, k);
+
+  // The S: a bar from the top right, a slanted stem, and a bar to the bottom left
+  const sPath = () => {
+    ctx.beginPath();
+    ctx.moveTo(80, 129);
+    ctx.arcTo(48, 129, 33, 205, 24);
+    ctx.arcTo(33, 205, 8, 205, 24);
+    ctx.lineTo(8, 205);
+  };
+  sPath();
+  ctx.strokeStyle = blue;
+  ctx.lineWidth = 30;
+  ctx.stroke();
+  sPath();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // MARKET: heavy italic capitals, sized to the reference's cap height and width, and
+  // outlined in the same blue to make them as bold as the logo whatever font is found
+  ctx.fillStyle = blue;
+  ctx.strokeStyle = blue;
+  ctx.lineJoin = 'round';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = 'italic 900 100px "Arial Black", "Helvetica Neue", Arial, sans-serif';
+  const m = ctx.measureText('MARKET');
+  const left = 96;
+  ctx.translate(left, 217);
+  ctx.scale((476 - left) / m.width, 55 / m.actualBoundingBoxAscent);
+  ctx.lineWidth = 7;
+  ctx.strokeText('MARKET', 0, 0);
+  ctx.fillText('MARKET', 0, 0);
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
