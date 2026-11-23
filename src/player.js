@@ -74,6 +74,7 @@ export function createPlayer(scene, camera, world) {
     }
     if (e.repeat) return;
     if (e.code === 'KeyE' && mode !== 'sitting') toggleRide();
+    if (e.code === 'KeyF' && world.realEstate?.interact(seating)) return; // broker, elevator
     if (e.code === 'KeyF' && world.jobs?.interact()) return; // talking to a job contact
     if (e.code === 'KeyF' && !world.apartment.interact(shop.bag, seating)) shop.interact(person);
     if (e.code === 'KeyG') world.apartment.eat(); // eat what you hold (also at the fridge, where F puts it back)
@@ -95,7 +96,11 @@ export function createPlayer(scene, camera, world) {
   const side = new THREE.Vector3();
   const move = new THREE.Vector3();
 
+  // Standing on an upper floor (the skyscraper penthouse): your floor height, else null
+  let floorY = null;
+
   function nearBike() {
+    if (floorY !== null) return false; // the bike is down on the street
     const dx = person.position.x - bike.object.position.x;
     const dz = person.position.z - bike.object.position.z;
     return Math.hypot(dx, dz) < MOUNT_DISTANCE;
@@ -182,7 +187,7 @@ export function createPlayer(scene, camera, world) {
     // In first person the body faces where you look, so the camera in its head points the same way
     if (firstPerson) person.rotation.y = Math.atan2(forward.x, forward.z);
 
-    person.position.y = world.heightAt(person.position.x, person.position.z);
+    person.position.y = floorY ?? world.heightAt(person.position.x, person.position.z);
     person.userData.animate(dt, speed);
 
     // Footsteps by the distance actually covered (walking into a wall makes no steps),
@@ -196,7 +201,7 @@ export function createPlayer(scene, camera, world) {
       const length = running ? 1.25 : 0.78;
       if (stride >= length) {
         stride -= length;
-        footsteps.step(world.footMaterial(person.position.x, person.position.z), running ? 1 : 0.65);
+        footsteps.step(world.footMaterial(person.position.x, person.position.z, person.position.y), running ? 1 : 0.65);
       }
     }
   }
@@ -215,6 +220,13 @@ export function createPlayer(scene, camera, world) {
   let sitSeat = null;
   const seating = {
     get sitting() { return mode === 'sitting'; },
+    // Move to a spot on an upper floor (y) or back down to the ground (y = null)
+    teleport(x, z, y = null, yaw = person.rotation.y) {
+      floorY = y;
+      person.position.set(x, y ?? world.heightAt(x, z), z);
+      person.rotation.y = yaw;
+    },
+    get floorY() { return floorY; },
     get seat() { return sitSeat; },
     get position() { return person.position; },
     sit(seat) {
@@ -363,6 +375,7 @@ export function createPlayer(scene, camera, world) {
     setNight: (night) => bike.setNight(mode === 'riding' ? night : 0), // headlight only while riding
     get mode() { return mode; },
     person,
+    seating, // position, floorY, teleport() (for the elevator)
     get sitting() { return mode === 'sitting'; },
     shopBag: shop.bag, // product ids bought and carried (the apartment's fridge takes them)
   };

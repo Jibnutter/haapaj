@@ -17,6 +17,9 @@ const PLACES = [
   { x: 31, z: -9.5, label: 'Bike shop', icon: '🛵' },
   { x: 51, z: 51, label: 'Jumps', icon: '⛰' },
   { x: 6, z: -45, label: 'Pizzeria', icon: '🍕' },
+  { x: 126, z: 175, label: 'Broker', icon: '🏢' },
+  { x: 145, z: 185, label: 'House', icon: '🏡' },
+  { x: 104, z: -38, label: 'Tower', icon: '🏙' },
 ];
 
 export function createPhone({ wallet, clock, jobs, player, colliders }) {

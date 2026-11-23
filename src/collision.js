@@ -1,12 +1,14 @@
 // Simple 2D collision against solid boxes (buildings), seen from above.
 // A collider is { x, z, hw, hd, rot }: center, half width (local x), half depth (local z)
-// and rotation around y (same as Object3D.rotation.y).
+// and rotation around y (same as Object3D.rotation.y). Optional y0..y1: it only blocks
+// things at that height (e.g. furniture on a skyscraper floor, not the street below).
 
 // Pushes a circle at pos (x/z) with the given radius out of every collider.
 // Changes pos in place and returns true if it touched anything.
 export function pushOut(pos, radius, colliders) {
   let hit = false;
   for (const c of colliders) {
+    if (c.y0 !== undefined && (pos.y < c.y0 || pos.y > c.y1)) continue;
     const dx = pos.x - c.x;
     const dz = pos.z - c.z;
     // Quick reject: too far away to touch even the box's corners

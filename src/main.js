@@ -302,6 +302,7 @@ renderer.setAnimationLoop(() => {
   post.setNight(night);
   jobs.update(dt, focus, player.person.getWorldPosition(personPos), player.mode === 'walking');
   world.pizzeria.update(dt, focus, !usingOrbit);
+  world.realEstate.update(dt, player.seating, player.mode === 'walking');
   phone.update();
   post.render();
   tv.render();

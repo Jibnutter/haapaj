@@ -30,6 +30,9 @@ const RESERVED = [
   [-38, 11, -9, 38], // crooked building
   [11, -27, 63, -6], // bike shop, its garage and the forecourt
   [6, -56, 24, -34], // pizzeria
+  [116, 158, 136, 176], // broker office
+  [136, 184, 154, 201], // the house for sale
+  [104, -52, 132, -24], // the skyscraper
 ];
 
 const WALL_COLORS = {

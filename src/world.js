@@ -7,6 +7,7 @@ import { createJumps, heightAt, JUMPS_AREA } from './jumps.js';
 import { createApartment } from './apartment.js';
 import { createForest } from './forest.js';
 import { createPizzeria } from './pizzeria.js';
+import { createRealEstate } from './realestate.js';
 import { createTown } from './town.js';
 
 export { WORLD_SIZE };
@@ -94,10 +95,15 @@ export function createWorld(scene) {
   // Around it all: a fence at the edge of the world, and forest beyond
   const forest = createForest(scene);
   const colliders = [...special, ...town.colliders, ...forest.colliders];
+  // The broker, the house for sale and the skyscraper (they add their own colliders,
+  // and take the house door's away once you own it)
+  const realEstate = createRealEstate(scene, { colliders });
 
   // What your feet are on, for footstep sounds (see footsteps.js)
-  function footMaterial(x, z) {
+  function footMaterial(x, z, y = 0) {
     const p = { x, z };
+    const owned = realEstate.material(x, z, y);
+    if (owned) return owned;
     if (apartment.isInside(p)) return 'wood';
     if (smarket.isInside(p) || pizzeria.isInside(p)) return 'tile';
     if (x > 49 && x < 61 && z > -24 && z < -11) return 'concrete'; // the bike shop's garage
@@ -111,7 +117,7 @@ export function createWorld(scene) {
     return 'grass';
   }
 
-  return { sun, hemi, colliders, heightAt, surfaceAt, footMaterial, town, garage, smarket, apartment, pizzeria, apartmentHide: [squareTop.group] };
+  return { sun, hemi, colliders, heightAt, surfaceAt, footMaterial, town, garage, smarket, apartment, pizzeria, realEstate, apartmentHide: [squareTop.group] };
 }
 
 // Tyre grip (friction coefficient) and rolling resistance of the ground at a point
