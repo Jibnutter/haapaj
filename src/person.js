@@ -15,6 +15,7 @@ import * as THREE from 'three';
 //                            world positions [left, right]. The torso leans forward until the
 //                            hands reach, then two-bone IK puts the hands exactly on the grips
 //                            and the feet on the pegs, every frame. lean: extra forward lean.
+//   pose { lie: true }     – lying on the back, relaxed (the caller lays the person flat)
 //   pose { sit: h }        – sitting on a seat h m above the feet (thighs level, feet on
 //                            the floor, hands on the knees)
 //   pose { legs, arms, spread } – a fixed pose (the crash ragdoll)
@@ -245,6 +246,27 @@ export function createPerson({
     for (const j of [torso, ...arms.flatMap((a) => [a.shoulder, a.elbow, a.wrist]), ...legs.flatMap((l) => [l.hip, l.knee, l.ankle])]) {
       j.rotation.y += -j.rotation.y * k;
       j.rotation.z += -j.rotation.z * k;
+    }
+
+    // ---- Lying down (the person is laid flat by its parent; this straightens the body) ----
+    if (pose && pose.lie) {
+      pelvis.position.y += (PELVIS_Y - pelvis.position.y) * k;
+      pelvis.rotation.y += -pelvis.rotation.y * k;
+      toX(torso, 0, k);
+      toX(head, -0.15, k); // on a pillow
+      legs.forEach((leg) => {
+        toX(leg.hip, -0.05, k);
+        leg.hip.rotation.z += (leg.side * 0.05 - leg.hip.rotation.z) * k;
+        toX(leg.knee, 0.12, k);
+        toX(leg.ankle, 0.4, k); // toes up
+      });
+      arms.forEach((arm) => {
+        toX(arm.shoulder, 0.05, k); // arms along the sides
+        arm.shoulder.rotation.z += (arm.side * 0.12 - arm.shoulder.rotation.z) * k;
+        toX(arm.elbow, -0.2, k);
+        toX(arm.wrist, 0, k);
+      });
+      return;
     }
 
     // ---- Sitting on a seat ----

@@ -72,7 +72,7 @@ export function createPlayer(scene, camera, world) {
   addEventListener('blur', () => keys.clear());
 
   const hud = createHud();
-  const shop = createShop(scene, world.smarket);
+  const shop = createShop(scene, world.smarket, camera);
   world.colliders.push(...shop.colliders); // the clerk
   const sound = createEngineSound();
   const cameraPos = new THREE.Vector3();
@@ -190,21 +190,31 @@ export function createPlayer(scene, camera, world) {
     sit(seat) {
       mode = 'sitting';
       sitSeat = seat;
-      person.position.set(seat.x, 0, seat.z);
-      person.rotation.set(0, seat.yaw, 0);
+      if (seat.lie) {
+        // On the back: turn first (yaw), then tip over backwards so the head points the
+        // way the person faced and the face points up; raised so the back is on the bed
+        person.rotation.order = 'YXZ';
+        person.rotation.set(-Math.PI / 2, seat.yaw, 0);
+        person.position.set(seat.x, seat.height + 0.14 * person.scale.y, seat.z);
+      } else {
+        person.position.set(seat.x, 0, seat.z);
+        person.rotation.set(0, seat.yaw, 0);
+      }
     },
     standUp({ x, z, yaw }) {
       mode = 'walking';
       sitSeat = null;
+      person.rotation.order = 'XYZ';
       person.position.set(x, world.heightAt(x, z), z);
       person.rotation.set(0, yaw, 0);
     },
   };
   function updateSitting(dt) {
-    person.userData.animate(dt, 0, { sit: sitSeat.height });
-    if (pressed('KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight')) {
+    person.userData.animate(dt, 0, sitSeat.lie ? { lie: true } : { sit: sitSeat.height });
+    if (!sitSeat.busy && pressed('KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight')) {
       const yaw = sitSeat.yaw;
-      seating.standUp({ x: sitSeat.x + Math.sin(yaw) * 0.8, z: sitSeat.z + Math.cos(yaw) * 0.8, yaw });
+      if (sitSeat.lie) seating.standUp({ x: sitSeat.x - 0.95, z: sitSeat.z + 1.0, yaw: 0 }); // beside the mattress
+      else seating.standUp({ x: sitSeat.x + Math.sin(yaw) * 0.8, z: sitSeat.z + Math.cos(yaw) * 0.8, yaw });
     }
   }
 

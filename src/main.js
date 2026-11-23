@@ -24,6 +24,7 @@ const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerH
 const world = createWorld(scene);
 const player = createPlayer(scene, camera, world);
 const dayNight = createDayNight(scene, world, renderer);
+world.apartment.clock = dayNight.state; // sleeping moves the clock to the morning
 const post = createPostProcessing(renderer, scene, camera);
 // The apartment TV plays "KEESH 3" by Keesh (YouTube)
 const tv = createTv(renderer, scene, camera, {

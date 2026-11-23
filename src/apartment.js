@@ -14,6 +14,9 @@ import { productMesh, productName } from './shop.js';
 //
 // The TV plays a video (tv.js) while you're home; F next to it switches it off and on.
 //
+// The sofa: F to sit down facing the TV. The mattress: F after 18:00 to lie down and sleep
+// through the night to 06:00 (the screen fades to black and the clock jumps ahead).
+//
 // The fridge: walk up to it and press F. If you're carrying shopping (from the S-market),
 // it all goes in the fridge, where it stands on the shelves; otherwise F opens or closes
 // the door. What's in the fridge is saved between visits (localStorage).
@@ -176,6 +179,9 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
 
   // A sleeping-bag mattress on the floor along the back wall (public/models/mattress.glb)
   const MATTRESS = { x: x1 - 5.2, z: wallZ + 0.6, length: 1.95 };
+  // Lying on it: feet at the east end, head to the west, on the back
+  const bed = { x: MATTRESS.x + 0.95, z: MATTRESS.z, yaw: Math.PI / 2, lie: true, height: 0.3, busy: false };
+  let nearMattress = false;
   colliders.push({ x: MATTRESS.x, z: MATTRESS.z, hw: MATTRESS.length / 2, hd: 0.45, rot: 0 });
   new GLTFLoader().load('/models/mattress.glb', (gltf) => {
     const model = gltf.scene;
@@ -308,6 +314,8 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     nearFridge = walking && Math.hypot(p.x - fridgeFront.x, p.z - fridgeFront.z) < FRIDGE_REACH;
     nearTv = walking && !nearFridge && Math.hypot(p.x - tvFront.x, p.z - tvFront.z) < 1.3;
     nearSofa = walking && !nearFridge && !nearTv && Math.abs(p.z - sofaFront.z) < 1.3 && p.x > x0 && p.x < sofaFront.x + 0.6;
+    nearMattress = walking && Math.abs(p.x - MATTRESS.x) < 1.6 && p.z > wallZ && p.z < MATTRESS.z + 1.4;
+    updateSleep(dt);
     if (!nearFridge) fridgeOpen = false;
     openAmount += ((fridgeOpen ? 1 : 0) - openAmount) * Math.min(1, dt * 6);
     doorHinge.rotation.y = -openAmount * 1.9; // swings out into the room
@@ -318,7 +326,8 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     let prompt = '';
     if (nearTv) prompt = tvOn ? 'F – sammuta TV' : 'F – avaa TV';
     if (nearSofa) prompt = 'F – istu sohvalle';
-    if (sitting) prompt = 'F tai WASD – nouse ylös';
+    if (nearMattress) prompt = canSleep() ? 'F – mene nukkumaan' : `Nukkumaan vasta klo 18 jälkeen (nyt ${clockText()})`;
+    if (sitting) prompt = sleep ? '' : 'F tai WASD – nouse ylös';
     if (nearFridge) {
       if (bag.length) prompt = `F – laita ostokset jääkaappiin (${bag.length})`;
       else prompt = fridgeOpen ? 'F – sulje jääkaappi' : 'F – avaa jääkaappi';
@@ -331,10 +340,65 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
   }
 
   // F at the fridge. Returns true if used.
-  // player: { sit(seat), standUp(), sitting } for the sofa
+  // ---- Sleeping: on the mattress after 18:00, through the night to 06:00 ----
+  // clock: the day/night state { hour, day } (set by main.js once it exists)
+  const api = { clock: null };
+  const canSleep = () => !api.clock || api.clock.hour >= 18 || api.clock.hour < 6;
+  const clockText = () => {
+    const h = api.clock?.hour ?? 0;
+    return `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
+  };
+  const fade = document.createElement('div');
+  Object.assign(fade.style, {
+    position: 'fixed', inset: '0', background: '#000', opacity: '0', pointerEvents: 'none', zIndex: '10',
+    display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', font: '22px system-ui, sans-serif',
+  });
+  document.body.appendChild(fade);
+  let sleep = null; // { t } while falling asleep / waking up
+  function updateSleep(dt) {
+    if (!sleep) return;
+    sleep.t += dt;
+    const t = sleep.t;
+    // 0–1.5 s fade out, 1.5–3.5 s night (time jumps to the morning), 3.5–5 s fade in
+    if (t < 1.5) fade.style.opacity = String(t / 1.5);
+    else if (t < 3.5) {
+      fade.style.opacity = '1';
+      if (!sleep.slept && api.clock) {
+        if (api.clock.hour >= 6) api.clock.day++;
+        api.clock.hour = 6;
+        sleep.slept = true;
+        fade.textContent = 'Zzz…';
+      }
+    } else if (t < 5) {
+      fade.style.opacity = String(1 - (t - 3.5) / 1.5);
+      fade.textContent = '';
+    } else {
+      fade.style.opacity = '0';
+      bed.busy = false;
+      message = `Hyvää huomenta! Päivä ${api.clock?.day ?? ''}, klo 06:00`;
+      messageTime = 4;
+      sleep = null;
+    }
+  }
+
+  // player: { sit(seat), standUp(), sitting, seat, position } for the sofa and the mattress
   function interact(bag, player) {
+    if (sleep) return true;
     if (player?.sitting) {
-      player.standUp({ x: sofaFront.x, z: player.seat.z, yaw: Math.PI / 2 });
+      const seat = player.seat;
+      if (seat.lie) player.standUp({ x: MATTRESS.x, z: MATTRESS.z + 1.0, yaw: 0 });
+      else player.standUp({ x: sofaFront.x, z: seat.z, yaw: Math.PI / 2 });
+      return true;
+    }
+    if (nearMattress && player) {
+      if (!canSleep()) {
+        message = `Vielä liian aikaista nukkua – nukkumaan pääsee klo 18 jälkeen.`;
+        messageTime = 3;
+        return true;
+      }
+      bed.busy = true; // can't get up while sleeping
+      player.sit(bed);
+      sleep = { t: 0, slept: false };
       return true;
     }
     if (nearSofa && player) {
@@ -363,10 +427,10 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     return true;
   }
 
-  return {
+  return Object.assign(api, {
     colliders, update, interact, isInside, group, get stock() { return stock; },
     tv: { screen, get on() { return tvOn; } },
-  };
+  });
 }
 
 function loadFridge() {

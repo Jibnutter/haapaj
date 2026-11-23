@@ -6,10 +6,15 @@ import { createPerson } from './person.js';
 // stands, and press F to pay. Paid things go in your shopping bag. Walk out with unpaid
 // things and the alarm goes off and they go back on the shelves.
 //
-// smarket: from createSMarket (shelves, register, isInside).
+// Pointing: a small ring cursor sits on the product F would take, with its name and price.
+// Hover the mouse over a product within reach to pick it (in first person, the dot in the
+// middle of the screen does the same); otherwise it's the nearest one you're facing.
+//
+// smarket: from createSMarket (shelves, register, isInside). camera: for the cursor.
 
 const START_MONEY = 30; // € in your wallet each time the game starts
-const REACH = 1.15; // m from the person to a product they can take
+const REACH = 1.15; // m from the person to a product they can take (by facing it)
+const POINT_REACH = 1.8; // m, how far away a product can be picked with the mouse
 const PAY_DISTANCE = 1.4; // m from the customer's spot at the checkout
 
 // Product kinds: name, price, look. shape picks the 3D model, colors its label.
@@ -55,7 +60,16 @@ export function productMesh(id) {
 }
 export const productName = (id) => byId[id]?.name ?? id;
 
-export function createShop(scene, smarket) {
+export function createShop(scene, smarket, camera) {
+  // Mouse position in normalized screen coordinates; the middle when the mouse is captured
+  const mouse = new THREE.Vector2(0, 0);
+  let mouseSeen = false;
+  addEventListener('pointermove', (e) => {
+    mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    mouseSeen = true;
+  });
+  const raycaster = new THREE.Raycaster();
+  const screenPos = new THREE.Vector3();
   const items = []; // every product on the shelves: { mesh, product, home }
 
   // Fill the ledges, one kind per ledge, spaced by the product's width
@@ -118,6 +132,19 @@ export function createShop(scene, smarket) {
     target = null;
     atRegister = false;
     if (inside && walking) {
+      // Pointed at with the mouse (or the middle of the screen in first person)
+      const locked = !!document.pointerLockElement;
+      if (locked || mouseSeen) {
+        raycaster.setFromCamera(locked ? screenPos.set(0, 0, 0) : mouse, camera);
+        const visible = items.filter((item) => item.mesh.visible);
+        const hit = raycaster.intersectObjects(visible.map((item) => item.mesh), false)[0];
+        if (hit) {
+          const item = visible.find((it) => it.mesh === hit.object);
+          if (Math.hypot(item.mesh.position.x - p.x, item.mesh.position.z - p.z) < POINT_REACH) target = item;
+        }
+      }
+    }
+    if (inside && walking && !target) {
       const fx = Math.sin(person.rotation.y);
       const fz = Math.cos(person.rotation.y);
       let best = REACH;
@@ -131,7 +158,9 @@ export function createShop(scene, smarket) {
           target = item;
         }
       }
-      if (target) target.mesh.material.emissive.setHex(0x3a3a20);
+    }
+    if (target) target.mesh.material.emissive.setHex(0x3a3a20);
+    if (inside && walking) {
       const c = smarket.register.customer;
       atRegister = Math.hypot(p.x - c.x, p.z - c.z) < PAY_DISTANCE;
     }
@@ -149,6 +178,19 @@ export function createShop(scene, smarket) {
     else if (target) prompt = `F – ota ${target.product.name} (${euro(target.product.price)})`;
     else if (atRegister) prompt = 'Kassa – ota ensin tuotteita hyllystä';
     ui.render({ prompt, message: messageTime > 0 ? message : '', wallet: wallet.money, basket, bag, inside });
+
+    // The cursor on the product you're pointing at
+    if (target) {
+      target.mesh.geometry.computeBoundingBox();
+      const box = target.mesh.geometry.boundingBox;
+      screenPos.set(0, (box.min.y + box.max.y) / 2, 0).add(target.mesh.position).project(camera);
+      const onScreen = screenPos.z < 1 && Math.abs(screenPos.x) < 1 && Math.abs(screenPos.y) < 1;
+      ui.cursor(onScreen ? { x: (screenPos.x + 1) / 2 * innerWidth, y: (1 - screenPos.y) / 2 * innerHeight } : null,
+        `${target.product.name} · ${euro(target.product.price)}`);
+    } else {
+      ui.cursor(null);
+    }
+    ui.crosshair(inside && walking && !!document.pointerLockElement);
   }
 
   function total() {
@@ -338,7 +380,25 @@ function createShopUi() {
     borderRadius: '6px', background: 'rgba(0,0,0,0.7)', color: '#fff', font: '15px system-ui, sans-serif',
     pointerEvents: 'none', display: 'none', maxWidth: '80vw', textAlign: 'center',
   });
-  document.body.append(panel, prompt, note);
+  // Ring cursor on the pointed product, with its name; a dot in the middle in first person
+  const ring = document.createElement('div');
+  Object.assign(ring.style, {
+    position: 'fixed', width: '18px', height: '18px', marginLeft: '-11px', marginTop: '-11px', borderRadius: '50%',
+    border: '2px solid #fff', boxShadow: '0 0 0 1.5px rgba(5,67,115,0.9), inset 0 0 0 1.5px rgba(5,67,115,0.9)',
+    pointerEvents: 'none', display: 'none',
+  });
+  const tag = document.createElement('div');
+  Object.assign(tag.style, {
+    position: 'fixed', transform: 'translate(-50%, 14px)', padding: '2px 7px', borderRadius: '4px',
+    background: 'rgba(5,67,115,0.9)', color: '#fff', font: '12px system-ui, sans-serif', whiteSpace: 'nowrap',
+    pointerEvents: 'none', display: 'none',
+  });
+  const dot = document.createElement('div');
+  Object.assign(dot.style, {
+    position: 'fixed', left: '50%', top: '50%', width: '6px', height: '6px', margin: '-3px 0 0 -3px', borderRadius: '50%',
+    background: '#fff', boxShadow: '0 0 0 1.5px rgba(0,0,0,0.6)', pointerEvents: 'none', display: 'none',
+  });
+  document.body.append(panel, prompt, note, ring, tag, dot);
 
   let audio = null;
   const tone = (freq, start, len, type = 'square', gain = 0.08) => {
@@ -385,6 +445,16 @@ function createShopUi() {
         last = html;
       }
       panel.style.display = show ? 'block' : 'none';
+    },
+    cursor(at, text = '') {
+      ring.style.display = tag.style.display = at ? 'block' : 'none';
+      if (!at) return;
+      ring.style.left = tag.style.left = `${at.x}px`;
+      ring.style.top = tag.style.top = `${at.y}px`;
+      if (tag.textContent !== text) tag.textContent = text;
+    },
+    crosshair(on) {
+      dot.style.display = on ? 'block' : 'none';
     },
     beep() {
       tone(1568, 0, 0.12, 'sine', 0.12);
