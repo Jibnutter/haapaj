@@ -10,6 +10,8 @@ import { productMesh, productName } from './shop.js';
 //   ---- closed wall (the rest of the floor plan, north, isn't used) ----
 //   mattress along that wall
 //   living room (west) sofa, TV, rug  |  kitchen (east): fridge, counter, stove, sink, table
+//   It's a run-down place: stained wallpaper, worn floor, pizza boxes, cans, a trash bag,
+//   and one bare bulb hanging in the middle of the room.
 //   front door (south)
 //
 // The TV plays a video (tv.js) while you're home; F next to it switches it off and on.
@@ -52,7 +54,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
   };
 
   // ---- Shell: outer walls with the building's windows outside, wallpaper inside --------
-  const paper = new THREE.MeshStandardMaterial({ map: wallpaperTexture(), roughness: 0.9 });
+  const paper = new THREE.MeshStandardMaterial({ map: wallpaperTexture(), roughness: 0.95 });
   const outsideNS = wallMaterial(wall, glass, width, height);
   const outsideEW = wallMaterial(wall, glass, depth, height);
   // BoxGeometry faces: +x, -x, +y, -y, +z, -z
@@ -93,19 +95,34 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
 
   // Floor: wooden boards; ceiling with lights
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(width - 2 * T, depth - 2 * T).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ map: woodTexture(width, depth), roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+    new THREE.MeshStandardMaterial({ map: woodTexture(width, depth), roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
   floor.position.set(cx, 0.05, cz);
   floor.receiveShadow = true;
   group.add(floor);
   const ceiling = box(width - 2 * T, 0.1, depth - 2 * T, cx, height - 0.05, cz, plain(0xf4f2ec));
-  const lampShades = [];
-  const warm = plain(0xfff1d6, { emissive: 0xffe2b0, emissiveIntensity: 1.4 });
-  for (const [lx, lz] of [[cx - 2.5, z1 - 6], [cx + 3, z1 - 5]]) {
-    lampShades.push(box(0.5, 0.18, 0.5, lx, height - 0.2, lz, warm));
-    const light = new THREE.PointLight(0xffe7c4, 5, 11, 1.4);
-    light.position.set(lx, height - 0.45, lz);
-    group.add(light);
-  }
+  // One bare light bulb hanging on its cord in the middle of the room. Warm, a bit dim,
+  // and it flickers now and then (see update)
+  const roomMid = { x: cx, z: (z0 + 10 + z1) / 2 };
+  const cordLen = 0.75;
+  const lampShades = []; // the parts that hang from the ceiling (hidden with it)
+  lampShades.push(box(0.1, 0.03, 0.1, roomMid.x, height - 0.115, roomMid.z, plain(0xe8e4da))); // ceiling cup
+  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, cordLen, 6), plain(0x1a1a1a));
+  cord.position.set(roomMid.x, height - 0.1 - cordLen / 2, roomMid.z);
+  group.add(cord); // (stays visible when the ceiling is hidden, so the bulb still hangs from something)
+  const bulbY = height - 0.1 - cordLen - 0.09;
+  box(0.045, 0.06, 0.045, roomMid.x, bulbY + 0.07, roomMid.z, plain(0x8a7a5a, { metalness: 0.6, roughness: 0.4 })); // socket
+  const bulbMat = new THREE.MeshStandardMaterial({ color: 0xfff4dc, emissive: 0xffc777, emissiveIntensity: 3, roughness: 0.2 });
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.045, 16, 12), bulbMat);
+  bulb.scale.set(1, 1.2, 1);
+  bulb.position.set(roomMid.x, bulbY, roomMid.z);
+  group.add(bulb);
+  const bulbLight = new THREE.PointLight(0xffc27a, 9, 14, 1.4);
+  bulbLight.position.set(roomMid.x, bulbY - 0.05, roomMid.z);
+  bulbLight.castShadow = true;
+  bulbLight.shadow.mapSize.set(512, 512);
+  bulbLight.shadow.bias = -0.002;
+  group.add(bulbLight);
+  let flicker = 0;
 
   // The apartment ends at a solid wall here; the north part of the floor plan isn't used
   const wallZ = z0 + 10;
@@ -114,7 +131,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
   // ---- Furniture ------------------------------------------------------------------------
   const wood = plain(0x8a6440, { roughness: 0.6 });
   const darkWood = plain(0x5a3e28, { roughness: 0.6 });
-  const fabric = plain(0x4d6b8a, { roughness: 0.95 });
+  const fabric = new THREE.MeshStandardMaterial({ color: 0x6b6a52, map: grimeTexture(0.55), roughness: 1 }); // faded, stained
   const white = plain(0xf2f2ee, { roughness: 0.5 });
   const steel = plain(0xb8bcc0, { metalness: 0.8, roughness: 0.3 });
   const blackGlass = plain(0x0c0d10, { roughness: 0.15, metalness: 0.3 });
@@ -155,7 +172,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
   box(0.9, 0.32, 2.2, x0 + T + 0.45, 0.16, sz, fabric, true);
   box(0.25, 0.85, 2.2, x0 + T + 0.12, 0.42, sz, fabric);
   for (const s of [-1, 1]) box(0.9, 0.58, 0.2, x0 + T + 0.45, 0.29, sz + s * 1.1, fabric);
-  for (const s of [-0.5, 0.5]) box(0.66, 0.13, 0.98, x0 + T + 0.52, 0.385, sz + s, plain(0x5c7da0, { roughness: 1 })); // cushions
+  for (const s of [-0.5, 0.5]) box(0.66, 0.13, 0.98, x0 + T + 0.52, 0.385, sz + s, new THREE.MeshStandardMaterial({ color: 0x77755a, map: grimeTexture(0.6), roughness: 1 })); // saggy cushions
   // The two places to sit, facing the TV (+x)
   const SEAT_HEIGHT = 0.45;
   const seats = [-0.5, 0.5].map((dz) => ({ x: x0 + T + 0.52, z: sz + dz, yaw: Math.PI / 2, height: SEAT_HEIGHT }));
@@ -210,6 +227,59 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     });
     group.add(model);
   }, undefined, (err) => console.error('Could not load the mattress', err));
+
+  // ---- Mess: it's that kind of apartment -----------------------------------------------------
+  const backZ = wallZ; // the closed wall at the back
+  const mess = (geometry, material, x, y, z, rx = 0, ry = 0, rz = 0) => {
+    const m = new THREE.Mesh(geometry, material);
+    m.position.set(x, y, z);
+    m.rotation.set(rx, ry, rz);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    group.add(m);
+    return m;
+  };
+  // Pizza boxes stacked by the sofa, the top one a bit askew
+  const cardboard = new THREE.MeshStandardMaterial({ color: 0xb08a5a, map: grimeTexture(0.8), roughness: 0.95 });
+  for (let i = 0; i < 3; i++) mess(new THREE.BoxGeometry(0.4, 0.045, 0.4), cardboard, x0 + T + 0.45, 0.07 + i * 0.046, sz + 1.6, 0, i * 0.25 - 0.2, 0);
+  // Beer cans: two on the coffee table, a few on the floor (one lying down)
+  const canGeo = new THREE.CylinderGeometry(0.033, 0.033, 0.12, 14);
+  const canMats = [0x2f6b3a, 0xc9b23a, 0x3b5fa8].map((c) => new THREE.MeshStandardMaterial({ color: c, metalness: 0.7, roughness: 0.35 }));
+  mess(canGeo, canMats[0], x0 + 2.35, 0.5, sz - 0.3);
+  mess(canGeo, canMats[1], x0 + 2.5, 0.5, sz + 0.25);
+  mess(canGeo, canMats[2], x0 + 1.6, 0.085, sz + 1.3, Math.PI / 2, 0.7, 0);
+  mess(canGeo, canMats[0], x0 + 3.3, 0.11, sz - 1.4);
+  mess(canGeo, canMats[1], x0 + 3.1, 0.085, sz - 1.7, Math.PI / 2, -0.3, 0);
+  // A stuffed black trash bag by the kitchen counter, tied at the top
+  const binBag = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.35, metalness: 0.1 });
+  mess(new THREE.SphereGeometry(0.3, 14, 10), binBag, x1 - 0.55, 0.3, z1 - 0.75).scale.set(1, 1.15, 0.9);
+  mess(new THREE.ConeGeometry(0.08, 0.15, 8), binBag, x1 - 0.55, 0.68, z1 - 0.75);
+  colliders.push({ x: x1 - 0.55, z: z1 - 0.75, hw: 0.3, hd: 0.28, rot: 0 });
+  // A pile of clothes next to the mattress
+  const clothes = [0x3a3f4a, 0x7a2a2a, 0x2f4f6f, 0x55524a];
+  clothes.forEach((c, i) => mess(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshStandardMaterial({ color: c, roughness: 1 }),
+    x1 - 3.75 + (i % 2) * 0.22, 0.08 + i * 0.03, backZ + 0.55 + (i > 1 ? 0.18 : 0)).scale.set(1.2, 0.3, 0.9));
+  // A dead plant in the back corner
+  const pot = mess(new THREE.CylinderGeometry(0.16, 0.12, 0.3, 14), new THREE.MeshStandardMaterial({ color: 0x8a4a2a, roughness: 0.9 }), x0 + T + 0.25, 0.2, backZ + 0.3);
+  colliders.push({ x: pot.position.x, z: pot.position.z, hw: 0.17, hd: 0.17, rot: 0 });
+  const deadMat = new THREE.MeshStandardMaterial({ color: 0x5a4630, roughness: 1 });
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const stem = mess(new THREE.CylinderGeometry(0.006, 0.01, 0.5, 4), deadMat, x0 + T + 0.25 + Math.cos(a) * 0.05, 0.55, backZ + 0.3 + Math.sin(a) * 0.05);
+    stem.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5 - (i === 2 ? 0.9 : 0)); // drooping
+  }
+  // Dirty plates by the sink
+  const plateMat = new THREE.MeshStandardMaterial({ color: 0xe6e2d6, map: grimeTexture(1), roughness: 0.5 });
+  for (let i = 0; i < 4; i++) mess(new THREE.CylinderGeometry(0.12, 0.1, 0.02, 18), plateMat, x1 - 0.38, 0.935 + i * 0.022, z1 - 5.4 + (i % 2) * 0.02);
+  // Stains on the floor
+  const stainMat = new THREE.MeshStandardMaterial({ color: 0x1a0f05, transparent: true, opacity: 0.45, roughness: 0.3,
+    polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, depthWrite: false });
+  for (const [sx2, sz2, r] of [[x1 - 1.3, z1 - 7.8, 0.35], [x0 + 1.9, sz - 1.2, 0.25], [cx + 0.5, z1 - 2.2, 0.4], [x1 - 4.6, backZ + 1.5, 0.3]]) {
+    const stain = new THREE.Mesh(new THREE.CircleGeometry(r, 20).rotateX(-Math.PI / 2), stainMat);
+    stain.scale.set(1, 1, 0.6 + Math.random() * 0.5);
+    stain.position.set(sx2, 0.065, sz2);
+    group.add(stain);
+  }
 
   // ---- Fridge ------------------------------------------------------------------------------
   // Tall, against the east wall at the north end of the kitchen counter, door facing west.
@@ -322,6 +392,12 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     if (hideRoof) for (const o of hide) o.visible = false;
     ceiling.visible = !hideRoof;
     for (const l of lampShades) l.visible = !hideRoof;
+    // The bulb flickers: now and then it dips for a moment
+    flicker = Math.max(0, flicker - dt);
+    if (flicker === 0 && Math.random() < dt * 0.25) flicker = 0.08 + Math.random() * 0.35;
+    const dip = flicker > 0 ? 0.35 + 0.4 * Math.random() : 0.95 + 0.05 * Math.random();
+    bulbLight.intensity = 9 * dip;
+    bulbMat.emissiveIntensity = 3 * dip;
 
     // Front door opens when you come close (inside or out)
     const nearDoor = Math.hypot(focus.x - doorX, focus.z - z1) < DOOR_OPEN_DISTANCE;
@@ -556,50 +632,154 @@ function canvasTex(w, h, draw, repeat) {
   return tex;
 }
 
-// Light wallpaper with faint vertical stripes (one tile per meter)
+// Old wallpaper: yellowed, faded stripes, water stains, peeling patches and grime along the
+// bottom. One tile is about 4 m wide and the full wall height, so the stains don't repeat
+// too obviously.
 function wallpaperTexture() {
-  return canvasTex(128, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#efe7d6';
+  return canvasTex(512, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#d6c9a4';
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(160,140,110,0.12)';
-    for (let x = 0; x < w; x += 32) ctx.fillRect(x, 0, 10, h);
-  }, [8, 3]);
+    ctx.fillStyle = 'rgba(120,100,60,0.12)';
+    for (let x = 0; x < w; x += 24) ctx.fillRect(x, 0, 8, h);
+    // Faded blotches
+    for (let i = 0; i < 60; i++) {
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      g.addColorStop(0, `rgba(110,85,40,${0.05 + Math.random() * 0.08})`);
+      g.addColorStop(1, 'rgba(110,85,40,0)');
+      ctx.save();
+      ctx.translate(Math.random() * w, Math.random() * h);
+      ctx.scale(10 + Math.random() * 40, 10 + Math.random() * 40);
+      ctx.fillStyle = g;
+      ctx.fillRect(-1, -1, 2, 2);
+      ctx.restore();
+    }
+    // Water stains running down from the ceiling, with darker rims
+    for (let i = 0; i < 4; i++) {
+      const x = Math.random() * w;
+      const len = 60 + Math.random() * 120;
+      const g = ctx.createLinearGradient(0, 0, 0, len);
+      g.addColorStop(0, 'rgba(120,90,40,0.35)');
+      g.addColorStop(1, 'rgba(120,90,40,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(x, 0, 18 + Math.random() * 30, len, 0, 0, Math.PI);
+      ctx.fill();
+    }
+    // Peeling patches showing the grey plaster under the paper
+    for (let i = 0; i < 6; i++) {
+      const x = Math.random() * w;
+      const y = 20 + Math.random() * (h - 60);
+      ctx.fillStyle = '#9d9a90';
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let k = 0; k < 7; k++) ctx.lineTo(x + (Math.random() - 0.3) * 30, y + (Math.random() - 0.3) * 24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(240,230,200,0.6)'; // curled paper edge
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    // Grime along the bottom and scuff marks
+    const grime = ctx.createLinearGradient(0, h, 0, h - 50);
+    grime.addColorStop(0, 'rgba(50,40,25,0.45)');
+    grime.addColorStop(1, 'rgba(50,40,25,0)');
+    ctx.fillStyle = grime;
+    ctx.fillRect(0, h - 50, w, 50);
+    for (let i = 0; i < 40; i++) {
+      ctx.fillStyle = 'rgba(40,35,30,0.25)';
+      ctx.fillRect(Math.random() * w, h - 10 - Math.random() * 60, 4 + Math.random() * 20, 1 + Math.random() * 2);
+    }
+  }, [3, 1]);
 }
 
-// Wooden floorboards: long planks in slightly different shades
+// Worn floorboards: dark, scratched, with stains and paths worn pale where people walk
 function woodTexture(width, depth) {
-  return canvasTex(256, 256, (ctx, w, h) => {
-    const plank = 32;
+  return canvasTex(512, 512, (ctx, w, h) => {
+    const plank = 48;
     for (let y = 0; y < h; y += plank) {
-      let x = -Math.random() * 120;
+      let x = -Math.random() * 160;
       while (x < w) {
-        const len = 90 + Math.random() * 110;
-        const l = 42 + Math.random() * 10;
-        ctx.fillStyle = `hsl(30, 42%, ${l}%)`;
+        const len = 140 + Math.random() * 160;
+        const l = 22 + Math.random() * 10;
+        ctx.fillStyle = `hsl(28, ${30 + Math.random() * 12}%, ${l}%)`;
         ctx.fillRect(x, y, len, plank);
-        ctx.fillStyle = 'rgba(60,35,15,0.18)'; // grain
-        for (let g = 0; g < 6; g++) ctx.fillRect(x, y + 3 + Math.random() * (plank - 6), len, 1);
-        ctx.fillStyle = 'rgba(40,25,10,0.5)'; // gaps
-        ctx.fillRect(x, y, 2, plank);
+        ctx.fillStyle = 'rgba(20,10,0,0.25)'; // grain
+        for (let g = 0; g < 8; g++) ctx.fillRect(x, y + 3 + Math.random() * (plank - 6), len, 1);
+        ctx.fillStyle = 'rgba(10,5,0,0.7)'; // gaps full of dirt
+        ctx.fillRect(x, y, 3, plank);
         x += len;
       }
-      ctx.fillStyle = 'rgba(40,25,10,0.45)';
-      ctx.fillRect(0, y, w, 2);
+      ctx.fillStyle = 'rgba(10,5,0,0.65)';
+      ctx.fillRect(0, y, w, 3);
     }
-  }, [width / 3, depth / 3]);
+    // Scratches
+    for (let i = 0; i < 120; i++) {
+      ctx.strokeStyle = `rgba(200,170,130,${0.08 + Math.random() * 0.12})`;
+      ctx.lineWidth = 1;
+      const x = Math.random() * w;
+      const y = Math.random() * h;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 12);
+      ctx.stroke();
+    }
+    // Worn pale patches and dark stains
+    for (let i = 0; i < 25; i++) {
+      const dark = Math.random() < 0.6;
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      g.addColorStop(0, dark ? 'rgba(15,8,0,0.45)' : 'rgba(170,140,100,0.18)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.save();
+      ctx.translate(Math.random() * w, Math.random() * h);
+      ctx.scale(15 + Math.random() * 50, 10 + Math.random() * 35);
+      ctx.fillStyle = g;
+      ctx.fillRect(-1, -1, 2, 2);
+      ctx.restore();
+    }
+  }, [width / 5, depth / 5]);
+}
+
+// Dirt and stains on fabric (tinted by the material color)
+function grimeTexture(strength) {
+  return canvasTex(128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2000; i++) {
+      ctx.fillStyle = `rgba(0,0,0,${Math.random() * 0.08 * strength})`;
+      ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+    }
+    for (let i = 0; i < 8; i++) {
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      g.addColorStop(0, `rgba(70,50,20,${0.35 * strength})`);
+      g.addColorStop(0.7, `rgba(70,50,20,${0.15 * strength})`);
+      g.addColorStop(1, 'rgba(70,50,20,0)');
+      ctx.save();
+      ctx.translate(Math.random() * w, Math.random() * h);
+      ctx.scale(6 + Math.random() * 16, 5 + Math.random() * 12);
+      ctx.fillStyle = g;
+      ctx.fillRect(-1, -1, 2, 2);
+      ctx.restore();
+    }
+  }, [1, 1]);
 }
 
 // A striped rag rug (räsymatto)
 function rugTexture() {
   return canvasTex(128, 160, (ctx, w, h) => {
-    const colors = ['#c8553d', '#f2e3c6', '#3d6e8a', '#e8b84a', '#f2e3c6', '#7a9a6a'];
+    const colors = ['#8e4a3a', '#b8ab90', '#3f5866', '#a8894a', '#b8ab90', '#5f6e52']; // faded and dirty
     for (let y = 0, i = 0; y < h; y += 8, i++) {
       ctx.fillStyle = colors[i % colors.length];
       ctx.fillRect(0, y, w, 8);
       for (let n = 0; n < 40; n++) {
-        ctx.fillStyle = 'rgba(0,0,0,0.08)';
+        ctx.fillStyle = 'rgba(0,0,0,0.12)';
         ctx.fillRect(Math.random() * w, y + Math.random() * 8, 3, 1);
       }
+    }
+    for (let i = 0; i < 5; i++) { // spills
+      ctx.fillStyle = `rgba(60,40,15,${0.2 + Math.random() * 0.2})`;
+      ctx.beginPath();
+      ctx.ellipse(Math.random() * w, Math.random() * h, 6 + Math.random() * 14, 4 + Math.random() * 10, Math.random() * 3, 0, Math.PI * 2);
+      ctx.fill();
     }
   });
 }
