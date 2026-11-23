@@ -10,3 +10,8 @@
   from [Sketchfab](https://sketchfab.com/3d-models/krm90100-exhaust-b1cc7bf338a34ee498f2eed90358ca3e),
   licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
   Modified: mesh simplified from 627k to 46k triangles, rotated and centered for the game.
+- **Scooter** (`public/models/pain.glb`): "Moped of Pain and Suffering" by [nytemart](https://sketchfab.com/nytemart),
+  from [Sketchfab](https://sketchfab.com/3d-models/moped-of-pain-and-suffering-4ce0940101bc4dfd9b0b9a29d9d19e89),
+  licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
+  Used unmodified; at runtime the mesh is cut into its pieces so the wheels spin and the front end steers,
+  and the material is made less metallic.

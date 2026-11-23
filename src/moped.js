@@ -3,29 +3,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WORLD_SIZE } from './config.js';
 import { pushOut } from './collision.js';
 import { BIKES, DEFAULT_BIKE } from './bikes.js';
+import { createRig, WHEEL_RADIUS } from './moped-models.js';
 
-const MODEL_URL = '/models/mopo.glb'; // "mopo" by constantin.parvu, CC-BY-4.0 (see CREDITS.md)
 // "krm90/100 exhaust" by veeti22, CC-BY-4.0 (see CREDITS.md). Simplified copy: centered,
-// header end pointing forward (+z), real size in meters.
+// header end pointing forward (+z), real size in meters. Fits the mopo model.
 const EXHAUST_URL = '/models/exhaust.glb';
 const EXHAUST_POSITION = new THREE.Vector3(-0.12, 0.45, -0.04); // on the right side, under the frame
-const WHEEL_RADIUS = 0.3; // m, the model is scaled so its wheels get this size
-
-// Facts about the model file (in its own units; it is already +y up and +z forward)
-const MODEL = {
-  wheelRadius: 0.649,
-  frontWheelZ: -0.022,
-  rearWheelZ: -3.065,
-  centerX: -0.07,
-  frontWheel: ['Cylinder007_18', 'Cylinder002_1'], // tire + axle
-  rearWheel: ['Cylinder005_9', 'Cylinder006_14'],
-  // Turns with the handlebars: front wheel, forks, bars, grips, number plate, front fender
-  steering: ['Cylinder004_2', 'Cylinder001_5', 'Cylinder003_6', 'Cylinder008_26', 'Cylinder009_27',
-    'Cylinder010_28', 'Cylinder011_29', 'Cube017_17', 'Cube018_19', 'Cube_3', 'Cube001_4', 'Cube019_20'],
-};
-const PAINT_MATERIAL = 'material_0'; // the plain white material on the frame and plastics
-const SCALE = WHEEL_RADIUS / MODEL.wheelRadius;
-const WHEELBASE = (MODEL.frontWheelZ - MODEL.rearWheelZ) * SCALE;
 
 // ---- Physics tuning (SI units) -------------------------------------------------
 // The bike is simulated as a rigid body pitching in its own vertical plane, held up by
@@ -75,18 +58,12 @@ const CRASH_LANDING_ANGLE = 0.95; // rad, landing this far off the slope throws 
 const CRASH_IMPACT_SPEED = 11; // m/s into bottomed-out suspension (casing a jump)
 const CRASH_WALL_SPEED = 8; // m/s into a building
 
-// Wheel positions in body space (relative to the ground point under the middle of the bike)
-const WHEELS = [
-  { z: WHEELBASE / 2, front: true },
-  { z: -WHEELBASE / 2, front: false },
-];
-
 // The bike. Its origin is on the ground, midway between the wheels; front is +z.
 //   moped           – position and heading (yaw)
 //     body          – pitch and lean; rider sits here
-//       steerAxis   – tilted like the fork
-//         steer     – front end that turns with the handlebars
-// The 3D model loads in the background; riding works before it has loaded.
+//       rig         – the current model with its steering and wheel pivots (moped-models.js)
+// The 3D models load in the background; riding works before they have loaded.
+// The wheelbase depends on the model, so the physics uses the current rig's.
 // world: { heightAt(x, z), surfaceAt(x, z), colliders } from createWorld.
 export function createMoped(world) {
   const moped = new THREE.Group();
@@ -96,74 +73,32 @@ export function createMoped(world) {
   body.rotation.order = 'YXZ'; // whip (yaw), then pitch, then lean
   moped.add(body);
 
-  // The fork is tilted back (rake), so steering turns around that tilted axis
-  const steerAxis = new THREE.Group();
-  steerAxis.position.set(0, WHEEL_RADIUS, WHEELBASE / 2); // at the front axle
-  steerAxis.rotation.x = -Math.atan2(0.42, 1.8); // fork runs from the axle up to the bars
-  body.add(steerAxis);
-  const steer = new THREE.Group();
-  steerAxis.add(steer);
+  let spec = BIKES.find((b) => b.id === DEFAULT_BIKE);
 
-  // Wheel pivots at each axle; they spin, and slide with the suspension
-  const frontSpin = new THREE.Group();
-  steer.add(frontSpin);
-  const rearSpin = new THREE.Group();
-  rearSpin.position.set(0, WHEEL_RADIUS, -WHEELBASE / 2);
-  body.add(rearSpin);
+  // One rig per model, built up front so switching bikes is instant
+  const rigs = {};
+  for (const name of new Set(BIKES.map((b) => b.model))) {
+    rigs[name] = createRig(name, () => applyLooks());
+    rigs[name].root.visible = false;
+    body.add(rigs[name].root);
+  }
+  let rig = rigs[spec.model];
+  rig.root.visible = true;
+  let wheelbase = rig.wheelbase;
 
   // Headlight: turns with the handlebars, switched on at night (see setNight)
   const headlight = new THREE.SpotLight(0xfff2d6, 0, 70, 0.5, 0.45, 1.4);
-  headlight.position.set(0, 0.72, 0.05);
-  // Aim about 1 m down at 10 m ahead (the steering frame is tilted back with the fork)
-  headlight.target.position.set(0, -3.4, 10);
   headlight.visible = false;
-  steer.add(headlight, headlight.target);
   const lampGlow = new THREE.Mesh(new THREE.CircleGeometry(0.06, 12),
     new THREE.MeshBasicMaterial({ color: 0xfff2d6, transparent: true, opacity: 0 }));
-  lampGlow.position.set(0, 0.72, 0.1);
-  steer.add(lampGlow);
 
-  // Where the rider sits (the person's feet origin), and how they sit
+  // Where the rider sits (the person's feet origin), and how they sit; set per model
   const seat = new THREE.Object3D();
-  seat.position.set(0, 0.06, -0.22);
   body.add(seat);
-  const riderPose = { legs: -0.55, arms: -1.05, spread: 0.18 };
+  const riderPose = {};
 
-  let spec = BIKES.find((b) => b.id === DEFAULT_BIKE);
-  let paintMaterial = null; // the model's white painted parts, recolored per bike
+  // Expansion chamber exhaust, mounted on the models that have room for it
   let pipe = null;
-
-  new GLTFLoader().load(MODEL_URL, (gltf) => {
-    const model = gltf.scene;
-    model.scale.setScalar(SCALE);
-    model.position.set(
-      -MODEL.centerX * SCALE,
-      MODEL.wheelRadius * SCALE,
-      -((MODEL.frontWheelZ + MODEL.rearWheelZ) / 2) * SCALE,
-    );
-    model.traverse((o) => {
-      if (o.isMesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-        if (o.material.name === PAINT_MATERIAL) paintMaterial = o.material;
-      }
-    });
-    body.add(model);
-    applyLooks();
-
-    // Move parts into the steering/spinning pivots, keeping where they are
-    moped.updateMatrixWorld(true);
-    const move = (names, parent) => names.forEach((name) => {
-      const node = model.getObjectByName(name);
-      if (node) parent.attach(node);
-      else console.warn(`moped model: missing part ${name}`);
-    });
-    move(MODEL.steering, steer);
-    move(MODEL.frontWheel, frontSpin);
-    move(MODEL.rearWheel, rearSpin);
-  }, undefined, (err) => console.error('Could not load moped model', err));
-
-  // Expansion chamber exhaust
   new GLTFLoader().load(EXHAUST_URL, (gltf) => {
     pipe = gltf.scene;
     pipe.position.copy(EXHAUST_POSITION);
@@ -259,7 +194,7 @@ export function createMoped(world) {
     let impact = 0;
 
     // Suspension: each wheel pushes up when the ground is inside its reach
-    WHEELS.forEach((w, i) => {
+    [{ z: wheelbase / 2, front: true }, { z: -wheelbase / 2, front: false }].forEach((w, i) => {
       const p = bodyPoint(WHEEL_RADIUS - SAG, w.z); // wheel centre with the spring fully extended
       const wx = cg.x + fx * p.s;
       const wz = cg.z + fz * p.s;
@@ -293,10 +228,10 @@ export function createMoped(world) {
     state.airborne = !state.grounded[0] && !state.grounded[1];
 
     // Rider damping: resist pitching faster than the ground under the wheels does
-    const half = WHEELBASE / 2;
+    const half = wheelbase / 2;
     const terrainPitch = Math.atan2(
       world.heightAt(cg.x + fx * half, cg.z + fz * half) - world.heightAt(cg.x - fx * half, cg.z - fz * half),
-      WHEELBASE,
+      wheelbase,
     );
     const terrainRate = dt > 0 ? (terrainPitch - state.terrainPitch) / dt : 0;
     state.terrainPitch = terrainPitch;
@@ -369,7 +304,7 @@ export function createMoped(world) {
     state.steer += ((state.crashed ? 0 : input.steer) * maxSteer - state.steer) * (1 - Math.exp(-dt * 8));
     let yawRate = 0;
     if (state.grounded[0] && !state.crashed) {
-      yawRate = (state.speed * Math.tan(state.steer)) / WHEELBASE;
+      yawRate = (state.speed * Math.tan(state.steer)) / wheelbase;
       const maxYaw = (surface.grip * GRAVITY) / Math.max(Math.abs(state.speed), 0.1);
       yawRate = THREE.MathUtils.clamp(yawRate, -maxYaw, maxYaw);
       moped.rotation.y += yawRate * dt;
@@ -410,7 +345,7 @@ export function createMoped(world) {
   // Buildings and the edge of the world
   function collide() {
     const { fx, fz } = heading();
-    for (const offset of [WHEELBASE / 4, -WHEELBASE / 4]) {
+    for (const offset of [wheelbase / 4, -wheelbase / 4]) {
       probe.set(cg.x + fx * offset, 0, cg.z + fz * offset);
       if (pushOut(probe, BODY_RADIUS, world.colliders)) {
         cg.x = probe.x - fx * offset;
@@ -438,9 +373,9 @@ export function createMoped(world) {
     body.rotation.y = state.whip;
     body.rotation.z = state.crashed ? body.rotation.z : state.lean - state.whip * WHIP_ROLL;
     // Wheels hang lower when the suspension is less compressed
-    rearSpin.position.y = WHEEL_RADIUS - SAG + state.compression[1];
-    frontSpin.position.y = -SAG + state.compression[0];
-    steer.rotation.y = state.steer;
+    rig.rearSpin.position.y = WHEEL_RADIUS - SAG + state.compression[1];
+    rig.frontSpin.position.y = -SAG + state.compression[0];
+    rig.steer.rotation.y = state.steer;
   }
 
   // input: { throttle, brake, steer, lean, whip } (whip -1..1, + = left; only does anything in the air)
@@ -461,8 +396,8 @@ export function createMoped(world) {
     syncObject();
 
     const roll = (state.speed / WHEEL_RADIUS) * dt;
-    frontSpin.rotation.x += roll;
-    rearSpin.rotation.x += roll;
+    rig.frontSpin.rotation.x += roll;
+    rig.rearSpin.rotation.x += roll;
   }
 
   // night: 0 (day) .. 1 (night); the headlight comes on as it gets dark
@@ -472,17 +407,33 @@ export function createMoped(world) {
     lampGlow.material.opacity = Math.min(1, night * 1.5);
   }
 
-  // Paint and exhaust of the current bike (the models may still be loading)
+  // Model, paint and exhaust of the current bike (the models may still be loading)
   function applyLooks() {
-    if (paintMaterial) paintMaterial.color.set(spec.paint ?? '#ffffff');
-    if (pipe) pipe.visible = spec.pipe;
+    if (rig.paintMaterial) rig.paintMaterial.color.set(spec.paint ?? '#ffffff');
+    if (pipe) pipe.visible = spec.pipe && rig.exhaust;
   }
 
   // Switch to another bike from bikes.js
   function setBike(id) {
     spec = BIKES.find((b) => b.id === id) ?? spec;
+    const next = rigs[spec.model];
+    if (next !== rig) {
+      rig.root.visible = false;
+      next.root.visible = true;
+      // Carry the steering and suspension over so nothing jumps
+      next.steer.rotation.y = rig.steer.rotation.y;
+      rig = next;
+    }
+    wheelbase = rig.wheelbase;
+    rig.steer.add(headlight, headlight.target, lampGlow);
+    headlight.position.copy(rig.headlight);
+    headlight.target.position.copy(rig.headlightTarget);
+    lampGlow.position.copy(rig.headlight).add(new THREE.Vector3(0, 0, 0.05));
+    seat.position.set(0, rig.seat.up, rig.seat.fwd);
+    Object.assign(riderPose, rig.riderPose);
     applyLooks();
   }
+  setBike(spec.id);
 
   placeAt(0, 0, 0);
 

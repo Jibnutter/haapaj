@@ -33,7 +33,7 @@ export function createGarageMenu({ onPreview, onClose }) {
   function render() {
     const rows = BIKES.map((b, i) => {
       const active = i === selected;
-      const swatch = b.paint ?? '#f4f4f4';
+      const swatch = b.paint ?? b.swatch ?? '#f4f4f4';
       return `<div style="padding:10px 12px;margin-top:8px;border-radius:8px;
           border:2px solid ${active ? '#4ea1ff' : 'transparent'};background:${active ? 'rgba(78,161,255,.14)' : 'rgba(255,255,255,.05)'}">
         <div style="display:flex;align-items:center;gap:8px">
