@@ -210,6 +210,8 @@ renderer.setAnimationLoop(() => {
   }
   world.garage.update(focus, !!garageView);
   world.smarket.update(focus, !usingOrbit);
+  // (after the S-market, which shows the floors above again when you're outside it)
+  world.apartment.update(dt, focus, player.person, player.mode === 'walking', !usingOrbit, player.shopBag);
 
   // Day and night: sky, sun/moon, and everything that lights up in the dark
   const night = dayNight.update(dt, focus, camera.position);

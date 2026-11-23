@@ -94,7 +94,7 @@ function placeOnSide(mesh, side, width, depth, out) {
 
 // Wall texture: one window per tile, repeated to fit a wall of the given size. A matching
 // roughness map makes the glass glossy (it reflects the sky) and the plaster matte.
-function wallMaterial(wall, glass, length, height) {
+export function wallMaterial(wall, glass, length, height) {
   const size = 128;
   const k = size / 64;
   const tile = (draw) => {

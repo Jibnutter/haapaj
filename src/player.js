@@ -22,7 +22,8 @@ const SAVED_BIKE_KEY = 'haapajarvi.bike';
 // The player: a person you walk around with, who can ride the bike.
 //
 // On foot:     WASD / arrows walk relative to the camera, Shift runs, E gets on the bike,
-//              F takes a product / pays in the S-market (shop.js).
+//              F takes a product / pays in the S-market (shop.js), and stocks or opens the
+//              fridge at home (apartment.js).
 // On the bike: W throttle, S brake (and paddle backwards when stopped), A/D steer,
 //              ↑/↓ shift your weight forward/back (wheelies, stoppies, pitch in the air),
 //              ←/→ whip the bike sideways in the air (straighten it before you land!),
@@ -64,7 +65,7 @@ export function createPlayer(scene, camera, world) {
     }
     if (e.repeat) return;
     if (e.code === 'KeyE') toggleRide();
-    if (e.code === 'KeyF') shop.interact();
+    if (e.code === 'KeyF' && !world.apartment.interact(shop.bag)) shop.interact();
     if (e.code === 'KeyR' && mode !== 'walking') resetBike();
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
@@ -288,6 +289,8 @@ export function createPlayer(scene, camera, world) {
     bike,
     setNight: (night) => bike.setNight(mode === 'riding' ? night : 0), // headlight only while riding
     get mode() { return mode; },
+    person,
+    shopBag: shop.bag, // product ids bought and carried (the apartment's fridge takes them)
   };
 }
 

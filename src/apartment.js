@@ -1,0 +1,458 @@
+import * as THREE from 'three';
+import { wallMaterial } from './buildings.js';
+import { productMesh, productName } from './shop.js';
+
+// The player's apartment: the west part of the square building's ground floor, x0..x1
+// and z0..z1 (outside edges). The front door is on the south side (z1), facing the
+// crossroads, and opens by itself when you walk up to it.
+//
+//   bedroom (north)  | bed, wardrobe, rug
+//   ---- wall with a doorway ----
+//   living room (west) sofa, TV, rug  |  kitchen (east): fridge, counter, stove, sink, table
+//   front door (south)
+//
+// The fridge: walk up to it and press F. If you're carrying shopping (from the S-market),
+// it all goes in the fridge, where it stands on the shelves; otherwise F opens or closes
+// the door. What's in the fridge is saved between visits (localStorage).
+//
+// hide: things above (the upper floors) to hide while you're inside, so the third-person
+// camera can see in. Returns { colliders, update, interact, isInside }.
+
+const FRIDGE_KEY = 'haapajarvi.fridge';
+const FRIDGE_REACH = 1.6; // m from the fridge's front
+const DOOR_OPEN_DISTANCE = 2.6;
+
+export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#d9c9a3', glass = '#3d5a73', hide = [] }) {
+  const group = new THREE.Group();
+  scene.add(group);
+  const colliders = [];
+  const T = 0.25; // outer walls
+  const width = x1 - x0;
+  const depth = z1 - z0;
+  const cx = (x0 + x1) / 2;
+  const cz = (z0 + z1) / 2;
+
+  const plain = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...extra });
+  const box = (w, h, d, x, y, z, material, solid = false) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    group.add(m);
+    if (solid) colliders.push({ x, z, hw: w / 2, hd: d / 2, rot: 0 });
+    return m;
+  };
+
+  // ---- Shell: outer walls with the building's windows outside, wallpaper inside --------
+  const paper = new THREE.MeshStandardMaterial({ map: wallpaperTexture(), roughness: 0.9 });
+  const outsideNS = wallMaterial(wall, glass, width, height);
+  const outsideEW = wallMaterial(wall, glass, depth, height);
+  // BoxGeometry faces: +x, -x, +y, -y, +z, -z
+  box(width, height, T, cx, height / 2, z0 + T / 2, [paper, paper, paper, paper, paper, outsideNS], true); // north
+  box(T, height, depth, x0 + T / 2, height / 2, cz, [paper, outsideEW, paper, paper, paper, paper], true); // west
+  // (The east side is the S-market's back wall; line it with wallpaper)
+  box(0.05, height, depth - 2 * T, x1 - 0.025, height / 2, cz, paper);
+
+  // South wall with the front door opening
+  const doorX = cx;
+  const doorW = 1.3;
+  const doorH = 2.3;
+  const leftLen = doorX - doorW / 2 - x0;
+  const rightLen = x1 - (doorX + doorW / 2);
+  const south = (len, mid) => box(len, height, T, mid, height / 2, z1 - T / 2,
+    [paper, paper, paper, paper, wallMaterial(wall, glass, len, height), paper], true);
+  south(leftLen, x0 + leftLen / 2);
+  south(rightLen, x1 - rightLen / 2);
+  box(doorW, height - doorH, T, doorX, (height + doorH) / 2, z1 - T / 2, plain(0xd9c9a3));
+  const trim = plain(0x6b5a45, { roughness: 0.6 });
+  box(doorW + 0.2, 0.12, T + 0.06, doorX, doorH + 0.06, z1 - T / 2, trim);
+  for (const s of [-1, 1]) box(0.1, doorH, T + 0.06, doorX + s * (doorW / 2 + 0.05), doorH / 2, z1 - T / 2, trim);
+  // The door leaf, hinged on its left side, swinging inward
+  const hinge = new THREE.Group();
+  hinge.position.set(doorX - doorW / 2, 0, z1 - T / 2);
+  group.add(hinge);
+  const leaf = new THREE.Mesh(new THREE.BoxGeometry(doorW - 0.04, doorH - 0.02, 0.06), plain(0x6b4a30, { roughness: 0.55 }));
+  leaf.position.set(doorW / 2, doorH / 2, 0);
+  leaf.castShadow = true;
+  hinge.add(leaf);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), plain(0xc9a84a, { metalness: 0.8, roughness: 0.3 }));
+  knob.position.set(doorW - 0.15, 1.05, 0.05);
+  hinge.add(knob);
+  // Name plate next to the door
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.12), new THREE.MeshStandardMaterial({ map: plateTexture(), roughness: 0.4 }));
+  plate.position.set(doorX + doorW / 2 + 0.35, 1.55, z1 + 0.005);
+  group.add(plate);
+
+  // Floor: wooden boards; ceiling with lights
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(width - 2 * T, depth - 2 * T).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ map: woodTexture(width, depth), roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+  floor.position.set(cx, 0.05, cz);
+  floor.receiveShadow = true;
+  group.add(floor);
+  const ceiling = box(width - 2 * T, 0.1, depth - 2 * T, cx, height - 0.05, cz, plain(0xf4f2ec));
+  const lampShades = [];
+  const warm = plain(0xfff1d6, { emissive: 0xffe2b0, emissiveIntensity: 1.4 });
+  for (const [lx, lz] of [[cx - 2.5, z1 - 6], [cx + 3, z1 - 5], [cx, z0 + 5]]) {
+    lampShades.push(box(0.5, 0.18, 0.5, lx, height - 0.2, lz, warm));
+    const light = new THREE.PointLight(0xffe7c4, 5, 11, 1.4);
+    light.position.set(lx, height - 0.45, lz);
+    group.add(light);
+  }
+
+  // Wall between the living room and the bedroom, with a doorway on the west side
+  const wallZ = z0 + 10;
+  const gapX0 = x0 + 1.5;
+  const gapX1 = gapX0 + 1.4;
+  box(gapX0 - x0 - T, height, 0.15, (x0 + T + gapX0) / 2, height / 2, wallZ, paper, true);
+  box(x1 - gapX1, height, 0.15, (gapX1 + x1) / 2, height / 2, wallZ, paper, true);
+  box(gapX1 - gapX0, height - 2.3, 0.15, (gapX0 + gapX1) / 2, (height + 2.3) / 2, wallZ, paper);
+
+  // ---- Furniture ------------------------------------------------------------------------
+  const wood = plain(0x8a6440, { roughness: 0.6 });
+  const darkWood = plain(0x5a3e28, { roughness: 0.6 });
+  const fabric = plain(0x4d6b8a, { roughness: 0.95 });
+  const white = plain(0xf2f2ee, { roughness: 0.5 });
+  const steel = plain(0xb8bcc0, { metalness: 0.8, roughness: 0.3 });
+  const blackGlass = plain(0x0c0d10, { roughness: 0.15, metalness: 0.3 });
+
+  // Kitchen along the east wall: counter with a sink and a stove, cupboards above
+  const kx = x1 - 0.05 - 0.32; // counter front-to-back middle
+  const counterZ0 = z1 - 7.4;
+  const counterZ1 = z1 - 1.2;
+  const counterLen = counterZ1 - counterZ0;
+  const counterZ = (counterZ0 + counterZ1) / 2;
+  box(0.62, 0.88, counterLen, kx, 0.44, counterZ, white, true);
+  box(0.66, 0.04, counterLen + 0.02, kx - 0.02, 0.9, counterZ, plain(0x3a3a3a, { roughness: 0.35 })); // worktop
+  box(0.45, 0.03, 0.55, kx, 0.915, counterZ0 + 1.3, steel); // sink
+  box(0.06, 0.25, 0.06, kx + 0.2, 1.05, counterZ0 + 1.3, steel); // tap
+  box(0.55, 0.02, 0.6, kx, 0.925, counterZ1 - 1.0, blackGlass); // stove top
+  for (const dz of [-0.15, 0.15]) {
+    for (const dx of [-0.12, 0.12]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.006, 6, 20).rotateX(Math.PI / 2), plain(0x7a2a1a));
+      ring.position.set(kx + dx, 0.94, counterZ1 - 1.0 + dz);
+      group.add(ring);
+    }
+  }
+  box(0.36, 0.7, counterLen, x1 - 0.05 - 0.18, 1.95, counterZ, white); // wall cupboards
+  // Dining table with two chairs
+  const tx = x1 - 2.6;
+  const tz = z1 - 4.2;
+  box(1.2, 0.05, 0.8, tx, 0.75, tz, wood, true);
+  for (const [dx, dz] of [[-0.55, -0.35], [0.55, -0.35], [-0.55, 0.35], [0.55, 0.35]]) box(0.05, 0.73, 0.05, tx + dx, 0.365, tz + dz, wood);
+  for (const s of [-1, 1]) {
+    box(0.42, 0.05, 0.42, tx, 0.45, tz + s * 0.65, darkWood);
+    box(0.42, 0.5, 0.05, tx, 0.72, tz + s * 0.85, darkWood);
+    for (const [dx, dz] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) box(0.04, 0.45, 0.04, tx + dx, 0.225, tz + s * 0.65 + dz, darkWood);
+  }
+
+  // Living room: sofa against the west wall, a rug, a coffee table and the TV
+  const sz = z1 - 6;
+  box(0.9, 0.42, 2.2, x0 + T + 0.45, 0.21, sz, fabric, true);
+  box(0.25, 0.85, 2.2, x0 + T + 0.12, 0.42, sz, fabric);
+  for (const s of [-1, 1]) box(0.9, 0.62, 0.2, x0 + T + 0.45, 0.31, sz + s * 1.1, fabric);
+  for (const s of [-0.55, 0.55]) box(0.7, 0.14, 1.0, x0 + T + 0.5, 0.48, sz + s, plain(0x5c7da0, { roughness: 1 })); // cushions
+  const rug = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.2).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ map: rugTexture(), roughness: 1, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }));
+  rug.position.set(x0 + 2.6, 0.06, sz);
+  group.add(rug);
+  box(0.6, 0.04, 1.1, x0 + 2.4, 0.42, sz, wood, true);
+  for (const [dx, dz] of [[-0.25, -0.5], [0.25, -0.5], [-0.25, 0.5], [0.25, 0.5]]) box(0.04, 0.4, 0.04, x0 + 2.4 + dx, 0.2, sz + dz, wood);
+  box(0.45, 0.5, 1.6, x0 + 4.6, 0.25, sz, darkWood, true); // TV stand
+  box(0.06, 0.62, 1.1, x0 + 4.62, 0.86, sz, blackGlass); // TV
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.04, 0.56), new THREE.MeshStandardMaterial({
+    color: 0x111418, emissive: 0x2a4f7a, emissiveIntensity: 0.35, roughness: 0.2,
+  }));
+  screen.rotation.y = -Math.PI / 2;
+  screen.position.set(x0 + 4.585, 0.86, sz);
+  group.add(screen);
+
+  // Bedroom: bed, wardrobe, a small rug
+  const bedX = x1 - 1.4;
+  const bedZ = z0 + 3;
+  box(1.6, 0.4, 2.1, bedX, 0.2, bedZ, darkWood, true);
+  box(1.5, 0.18, 2.0, bedX, 0.49, bedZ, white); // mattress
+  box(1.52, 0.1, 1.4, bedX, 0.62, bedZ + 0.3, plain(0x7a9a6a, { roughness: 1 })); // duvet
+  box(0.6, 0.12, 0.4, bedX - 0.35, 0.64, bedZ - 0.75, white); // pillows
+  box(0.6, 0.12, 0.4, bedX + 0.35, 0.64, bedZ - 0.75, white);
+  box(1.7, 1.0, 0.08, bedX, 0.7, z0 + T + 0.04, darkWood); // headboard
+  box(0.6, 2.1, 1.8, x0 + T + 0.3, 1.05, z0 + 4, wood, true); // wardrobe
+
+  // ---- Fridge ------------------------------------------------------------------------------
+  // Tall, against the east wall at the north end of the kitchen counter, door facing west.
+  // Built hollow (sides, back, top, bottom, shelves) so you can see in when it's open.
+  const fridge = new THREE.Group();
+  const fw = 0.7; // along z
+  const fd = 0.66; // front to back
+  const fh = 1.85;
+  const fx = x1 - 0.05 - fd / 2;
+  const fz = counterZ0 - fw / 2 - 0.05;
+  fridge.position.set(fx, 0, fz);
+  group.add(fridge);
+  colliders.push({ x: fx, z: fz, hw: fd / 2, hd: fw / 2, rot: 0 });
+  const shell = plain(0xf6f6f4, { roughness: 0.35 });
+  const inner = plain(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.6 });
+  const part = (w, h, d, x, y, z, m) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    fridge.add(mesh);
+    return mesh;
+  };
+  // Local frame: front is -x (toward the room)
+  part(0.03, fh, fw, fd / 2 - 0.015, fh / 2, 0, shell); // back
+  part(fd, fh, 0.03, 0, fh / 2, -fw / 2 + 0.015, shell); // sides
+  part(fd, fh, 0.03, 0, fh / 2, fw / 2 - 0.015, shell);
+  part(fd, 0.04, fw, 0, fh - 0.02, 0, shell); // top
+  part(fd, 0.1, fw, 0, 0.05, 0, shell); // bottom
+  part(0.01, fh - 0.2, fw - 0.06, fd / 2 - 0.035, fh / 2, 0, inner); // lit back panel
+  const shelfYs = [0.42, 0.82, 1.22];
+  for (const y of shelfYs) part(fd - 0.08, 0.012, fw - 0.06, 0.01, y - 0.006, 0, plain(0xd8ecf5, { transparent: true, opacity: 0.6, roughness: 0.1 }));
+  part(fd - 0.08, 0.02, fw - 0.06, 0.01, 1.58, 0, inner); // freezer floor
+  const fridgeLight = new THREE.PointLight(0xeaf4ff, 0, 1.6, 2);
+  fridgeLight.position.set(0, 1.5, 0);
+  fridge.add(fridgeLight);
+  // Door, hinged on the north edge, opening outward to about 110°
+  const doorHinge = new THREE.Group();
+  doorHinge.position.set(-fd / 2, 0, -fw / 2);
+  fridge.add(doorHinge);
+  const fdoor = new THREE.Mesh(new THREE.BoxGeometry(0.05, fh - 0.02, fw), shell);
+  fdoor.position.set(-0.025, fh / 2, fw / 2);
+  fdoor.castShadow = true;
+  doorHinge.add(fdoor);
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.5, 0.03), steel);
+  handle.position.set(-0.07, 1.1, fw - 0.06);
+  doorHinge.add(handle);
+  const fridgeFront = { x: fx - fd / 2 - 0.4, z: fz };
+
+  // What's in the fridge (product ids), shown as products on the shelves
+  let stock = loadFridge();
+  const shown = new THREE.Group();
+  fridge.add(shown);
+  function showStock() {
+    shown.clear();
+    const slotsPerShelf = 5;
+    stock.slice(0, shelfYs.length * slotsPerShelf).forEach((id, i) => {
+      const mesh = productMesh(id);
+      if (!mesh) return;
+      const shelf = Math.floor(i / slotsPerShelf);
+      const slot = i % slotsPerShelf;
+      // Shrink anything too tall for the shelf, and face the labels out of the door
+      const room = (shelfYs[shelf + 1] ?? 1.58) - shelfYs[shelf] - 0.03;
+      mesh.geometry.computeBoundingBox();
+      const tall = mesh.geometry.boundingBox.max.y;
+      if (tall > room) mesh.scale.setScalar(room / tall);
+      mesh.position.set(-0.05, shelfYs[shelf] + 0.005, -fw / 2 + 0.09 + slot * ((fw - 0.18) / (slotsPerShelf - 1)));
+      mesh.rotation.y = -Math.PI / 2;
+      shown.add(mesh);
+    });
+  }
+  showStock();
+
+  let fridgeOpen = false;
+  let openAmount = 0;
+  let doorAmount = 0;
+  let nearFridge = false;
+  let message = '';
+  let messageTime = 0;
+  const ui = createUi();
+
+  const isInside = (p) => p.x > x0 + T && p.x < x1 && p.z > z0 + T && p.z < z1 - T;
+
+  // focus: player position; person: the player's Object3D; walking: on foot;
+  // keepRoof: first-person camera; bag: product ids carried (from the shop)
+  function update(dt, focus, person, walking, keepRoof, bag) {
+    const inside = isInside(focus);
+    // Hide the floors above and our ceiling while inside (third person only). The
+    // S-market's update has already shown them again if we're outside both.
+    const hideRoof = inside && !keepRoof;
+    if (hideRoof) for (const o of hide) o.visible = false;
+    ceiling.visible = !hideRoof;
+    for (const l of lampShades) l.visible = !hideRoof;
+
+    // Front door opens when you come close (inside or out)
+    const nearDoor = Math.hypot(focus.x - doorX, focus.z - z1) < DOOR_OPEN_DISTANCE;
+    doorAmount += ((nearDoor ? 1 : 0) - doorAmount) * Math.min(1, dt * 5);
+    hinge.rotation.y = doorAmount * 1.6;
+
+    // Fridge door and its light
+    const p = person.position;
+    nearFridge = walking && Math.hypot(p.x - fridgeFront.x, p.z - fridgeFront.z) < FRIDGE_REACH;
+    if (!nearFridge) fridgeOpen = false;
+    openAmount += ((fridgeOpen ? 1 : 0) - openAmount) * Math.min(1, dt * 6);
+    doorHinge.rotation.y = -openAmount * 1.9; // swings out into the room
+    inner.emissiveIntensity = openAmount * 0.6;
+    fridgeLight.intensity = openAmount * 1.2;
+
+    messageTime = Math.max(0, messageTime - dt);
+    let prompt = '';
+    if (nearFridge) {
+      if (bag.length) prompt = `F – laita ostokset jääkaappiin (${bag.length})`;
+      else prompt = fridgeOpen ? 'F – sulje jääkaappi' : 'F – avaa jääkaappi';
+    }
+    ui.render({
+      prompt,
+      message: messageTime > 0 ? message : '',
+      contents: nearFridge && (fridgeOpen || openAmount > 0.1) ? stock : null,
+    });
+  }
+
+  // F at the fridge. Returns true if used.
+  function interact(bag) {
+    if (!nearFridge) return false;
+    if (bag.length) {
+      const n = bag.length;
+      stock.push(...bag.splice(0));
+      saveFridge(stock);
+      showStock();
+      fridgeOpen = true;
+      message = `Jääkaappiin: ${n} ${n === 1 ? 'tuote' : 'tuotetta'}`;
+      messageTime = 3;
+    } else {
+      fridgeOpen = !fridgeOpen;
+    }
+    return true;
+  }
+
+  return { colliders, update, interact, isInside, get stock() { return stock; } };
+}
+
+function loadFridge() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(FRIDGE_KEY));
+    return Array.isArray(saved) ? saved.filter((id) => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function saveFridge(stock) {
+  try {
+    localStorage.setItem(FRIDGE_KEY, JSON.stringify(stock));
+  } catch {
+    // not saved; the fridge still works for this visit
+  }
+}
+
+// ---- Textures ------------------------------------------------------------------------------
+function canvasTex(w, h, draw, repeat) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  draw(canvas.getContext('2d'), w, h);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  if (repeat) {
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(...repeat);
+  }
+  return tex;
+}
+
+// Light wallpaper with faint vertical stripes (one tile per meter)
+function wallpaperTexture() {
+  return canvasTex(128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#efe7d6';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(160,140,110,0.12)';
+    for (let x = 0; x < w; x += 32) ctx.fillRect(x, 0, 10, h);
+  }, [8, 3]);
+}
+
+// Wooden floorboards: long planks in slightly different shades
+function woodTexture(width, depth) {
+  return canvasTex(256, 256, (ctx, w, h) => {
+    const plank = 32;
+    for (let y = 0; y < h; y += plank) {
+      let x = -Math.random() * 120;
+      while (x < w) {
+        const len = 90 + Math.random() * 110;
+        const l = 42 + Math.random() * 10;
+        ctx.fillStyle = `hsl(30, 42%, ${l}%)`;
+        ctx.fillRect(x, y, len, plank);
+        ctx.fillStyle = 'rgba(60,35,15,0.18)'; // grain
+        for (let g = 0; g < 6; g++) ctx.fillRect(x, y + 3 + Math.random() * (plank - 6), len, 1);
+        ctx.fillStyle = 'rgba(40,25,10,0.5)'; // gaps
+        ctx.fillRect(x, y, 2, plank);
+        x += len;
+      }
+      ctx.fillStyle = 'rgba(40,25,10,0.45)';
+      ctx.fillRect(0, y, w, 2);
+    }
+  }, [width / 3, depth / 3]);
+}
+
+// A striped rag rug (räsymatto)
+function rugTexture() {
+  return canvasTex(128, 160, (ctx, w, h) => {
+    const colors = ['#c8553d', '#f2e3c6', '#3d6e8a', '#e8b84a', '#f2e3c6', '#7a9a6a'];
+    for (let y = 0, i = 0; y < h; y += 8, i++) {
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.fillRect(0, y, w, 8);
+      for (let n = 0; n < 40; n++) {
+        ctx.fillStyle = 'rgba(0,0,0,0.08)';
+        ctx.fillRect(Math.random() * w, y + Math.random() * 8, 3, 1);
+      }
+    }
+  });
+}
+
+// Brass name plate by the front door
+function plateTexture() {
+  return canvasTex(256, 86, (ctx, w, h) => {
+    ctx.fillStyle = '#c9a84a';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#8a7030';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, w - 6, h - 6);
+    ctx.fillStyle = '#2a2014';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 40px Georgia, serif';
+    ctx.fillText('KOTI', w / 2, h / 2 + 2);
+  });
+}
+
+// ---- Screen: fridge prompt and what's inside -----------------------------------------------
+function createUi() {
+  const prompt = document.createElement('div');
+  Object.assign(prompt.style, {
+    position: 'fixed', bottom: '86px', left: '50%', transform: 'translateX(-50%)', padding: '7px 14px',
+    borderRadius: '6px', background: 'rgba(60,45,30,0.92)', color: '#fff', font: '15px system-ui, sans-serif',
+    pointerEvents: 'none', display: 'none', whiteSpace: 'nowrap',
+  });
+  const note = document.createElement('div');
+  Object.assign(note.style, {
+    position: 'fixed', top: '64px', left: '50%', transform: 'translateX(-50%)', padding: '8px 16px',
+    borderRadius: '6px', background: 'rgba(0,0,0,0.7)', color: '#fff', font: '15px system-ui, sans-serif',
+    pointerEvents: 'none', display: 'none',
+  });
+  const panel = document.createElement('div');
+  Object.assign(panel.style, {
+    position: 'fixed', top: '52px', left: '12px', width: '220px', padding: '10px 12px', borderRadius: '8px',
+    background: 'rgba(240,248,252,0.94)', color: '#1a1a1a', font: '13px system-ui, sans-serif',
+    boxShadow: '0 4px 16px rgba(0,0,0,0.25)', pointerEvents: 'none', display: 'none',
+  });
+  document.body.append(prompt, note, panel);
+  let last = null;
+  return {
+    render({ prompt: p, message, contents }) {
+      prompt.textContent = p;
+      prompt.style.display = p ? 'block' : 'none';
+      note.textContent = message;
+      note.style.display = message ? 'block' : 'none';
+      const key = contents ? contents.join(',') : null;
+      if (key !== last) {
+        last = key;
+        if (contents) {
+          const counts = new Map();
+          for (const id of contents) counts.set(id, (counts.get(id) ?? 0) + 1);
+          panel.innerHTML = `<div style="font-weight:700">Jääkaappi</div>${contents.length
+            ? [...counts].map(([id, n]) => `<div style="font-size:12px">${n} × ${productName(id)}</div>`).join('')
+            : '<div style="font-size:12px;opacity:.7">Tyhjä. Käy S-marketissa!</div>'}`;
+        }
+        panel.style.display = contents ? 'block' : 'none';
+      }
+    },
+  };
+}

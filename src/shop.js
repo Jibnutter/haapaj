@@ -42,8 +42,20 @@ const LAYOUT = [
 
 export const euro = (v) => `${v.toFixed(2).replace('.', ',')} €`;
 
+// A product's 3D model by id (shared geometry, own material), for anywhere it's shown
+const lookCache = {};
+export function productMesh(id) {
+  const product = byId[id];
+  if (!product) return null;
+  const look = (lookCache[id] ??= buildLook(product));
+  const mesh = new THREE.Mesh(look.geometry, look.material.clone());
+  mesh.castShadow = true;
+  mesh.userData.width = look.width;
+  return mesh;
+}
+export const productName = (id) => byId[id]?.name ?? id;
+
 export function createShop(scene, smarket) {
-  const looks = Object.fromEntries(PRODUCTS.map((p) => [p.id, buildLook(p)]));
   const items = []; // every product on the shelves: { mesh, product, home }
 
   // Fill the ledges, one kind per ledge, spaced by the product's width
@@ -51,13 +63,11 @@ export function createShop(scene, smarket) {
     const row = LAYOUT[i % LAYOUT.length];
     shelf.levels.forEach((y, level) => {
       const product = byId[row[level]];
-      const look = looks[product.id];
-      const step = look.width + 0.06;
+      const step = productMesh(product.id).userData.width + 0.06;
       for (let x = shelf.x0; x <= shelf.x1; x += step) {
-        const mesh = new THREE.Mesh(look.geometry, look.material.clone());
+        const mesh = productMesh(product.id);
         mesh.position.set(x, y, shelf.z);
         mesh.rotation.y = shelf.side > 0 ? 0 : Math.PI; // label faces the aisle
-        mesh.castShadow = true;
         scene.add(mesh);
         items.push({ mesh, product, home: mesh.position.clone() });
       }
