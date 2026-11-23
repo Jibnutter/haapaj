@@ -430,28 +430,48 @@ export function createSMarket(scene, { x0, x1, z0, z1, height = 3.5, wall = '#d9
   fridgeFront.rotation.y = Math.PI / 2;
   group.add(fridgeFront);
 
-  // Shelf rows running front to back, with a wide aisle down the middle from the door
+  // Shelf rows running front to back, with a wide aisle down the middle from the door.
+  // Each side has three ledges where single products stand (see shop.js); the packed
+  // texture behind them is the rest of the stock.
   const shelfBody = plain(0xdcdcdc, { roughness: 0.6 });
+  const ledgeMat = plain(0xf4f4f4, { roughness: 0.5 });
+  const priceStrip = plain(0xf2c230, { roughness: 0.6 });
   const goods = new THREE.MeshStandardMaterial({ map: productTexture(false), roughness: 0.8 });
-  const shelfLen = 4.5;
+  const shelfLen = 4;
   const sx = x0 + 2.2 + shelfLen / 2;
+  const shelves = [];
+  const LEDGE_DEPTH = 0.24;
   for (const dz of [-7.5, -4.2, 4.2, 7.5]) {
     const z = zc + dz;
-    box(shelfLen, 1.7, 0.9, sx, 0.85, z, shelfBody, true);
+    box(shelfLen, 1.7, 0.9, sx, 0.85, z, shelfBody);
+    colliders.push({ x: sx, z, hw: shelfLen / 2, hd: 0.45 + LEDGE_DEPTH, rot: 0 });
     for (const side of [-1, 1]) {
       const face = new THREE.Mesh(new THREE.PlaneGeometry(shelfLen - 0.1, 1.5), goods);
       face.position.set(sx, 0.85, z + side * 0.46);
       if (side < 0) face.rotation.y = Math.PI;
       group.add(face);
+      const levels = [0.12, 0.62, 1.12];
+      for (const y of levels) {
+        box(shelfLen - 0.1, 0.04, LEDGE_DEPTH, sx, y, z + side * (0.45 + LEDGE_DEPTH / 2), ledgeMat);
+        box(shelfLen - 0.1, 0.035, 0.01, sx, y - 0.005, z + side * (0.45 + LEDGE_DEPTH), priceStrip);
+      }
+      shelves.push({ x0: sx - shelfLen / 2 + 0.2, x1: sx + shelfLen / 2 - 0.2, z: z + side * (0.45 + LEDGE_DEPTH / 2), side, levels: levels.map((y) => y + 0.02) });
     }
   }
 
-  // Checkout by the door: a counter with a black belt and a till
+  // Checkout by the door: a counter with a black belt, a till and a card reader. The
+  // clerk stands between it and the shop window; customers come from the shelves' side.
   const cx = x1 - 2.3;
-  const cz = zc - 4.6;
+  const cz = zc - 3.4;
   box(0.9, 0.9, 2.4, cx, 0.45, cz, plain(0x054373), true);
   box(0.6, 0.04, 2.2, cx, 0.92, cz, plain(0x161616));
-  box(0.35, 0.3, 0.3, cx, 1.1, cz + 0.9, plain(0x2a2a2a));
+  box(0.35, 0.3, 0.3, cx + 0.1, 1.1, cz + 0.85, plain(0x2a2a2a));
+  box(0.08, 0.14, 0.06, cx - 0.3, 1.0, cz + 0.4, plain(0x3a3a3a));
+  const register = {
+    customer: { x: cx - 0.95, z: cz },
+    clerk: { x: cx + 0.8, z: cz + 0.4, yaw: -Math.PI / 2 },
+    belt: { x: cx, z: cz - 0.5, y: 0.95 },
+  };
 
   // While the player is inside, hide the floors above and the ceiling so the third-person
   // camera can see in. keepRoof: the camera is first person, inside the room already.
@@ -461,7 +481,7 @@ export function createSMarket(scene, { x0, x1, z0, z1, height = 3.5, wall = '#d9
     for (const o of [...hide, ceiling, ...lightPanels]) o.visible = show;
   }
 
-  return { colliders, update, isInside };
+  return { colliders, update, isInside, shelves, register };
 }
 
 // Light floor tiles with grey grout, one tile per texture

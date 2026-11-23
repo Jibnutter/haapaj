@@ -6,6 +6,7 @@ import { pushOut } from './collision.js';
 import { createEngineSound } from './engine-sound.js';
 import { createGarageMenu } from './garage-menu.js';
 import { BIKES } from './bikes.js';
+import { createShop } from './shop.js';
 
 const WALK_SPEED = 4; // m/s
 const RUN_SPEED = 8; // m/s, hold Shift
@@ -20,7 +21,8 @@ const SAVED_BIKE_KEY = 'haapajarvi.bike';
 
 // The player: a person you walk around with, who can ride the bike.
 //
-// On foot:     WASD / arrows walk relative to the camera, Shift runs, E gets on the bike.
+// On foot:     WASD / arrows walk relative to the camera, Shift runs, E gets on the bike,
+//              F takes a product / pays in the S-market (shop.js).
 // On the bike: W throttle, S brake (and paddle backwards when stopped), A/D steer,
 //              ↑/↓ shift your weight forward/back (wheelies, stoppies, pitch in the air),
 //              ←/→ whip the bike sideways in the air (straighten it before you land!),
@@ -62,12 +64,15 @@ export function createPlayer(scene, camera, world) {
     }
     if (e.repeat) return;
     if (e.code === 'KeyE') toggleRide();
+    if (e.code === 'KeyF') shop.interact();
     if (e.code === 'KeyR' && mode !== 'walking') resetBike();
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
 
   const hud = createHud();
+  const shop = createShop(scene, world.smarket);
+  world.colliders.push(...shop.colliders); // the clerk
   const sound = createEngineSound();
   const cameraPos = new THREE.Vector3();
 
@@ -251,6 +256,8 @@ export function createPlayer(scene, camera, world) {
       rearGrounded: bike.state.grounded[1],
       running: mode === 'riding',
     }, cameraPos.distanceTo(bike.object.position));
+
+    shop.update(dt, person, mode === 'walking');
 
     if (garageMenu.isOpen) hud.show('garage');
     else hud.show(mode, bike.state, nearBike(), sound.engine);
