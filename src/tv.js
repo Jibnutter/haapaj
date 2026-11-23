@@ -36,9 +36,9 @@ export function createTv(renderer, scene, camera, { screen, videoId, occluders, 
   // The YouTube player, in its own CSS "scene" lined up with the screen
   const css = new CSS3DRenderer();
   css.setSize(innerWidth, innerHeight);
-  Object.assign(css.domElement.style, { position: 'fixed', top: '0', left: '0', zIndex: '0', pointerEvents: 'none' });
+  // Behind everything (the canvas and all the on-screen UI stay on top of it)
+  Object.assign(css.domElement.style, { position: 'fixed', top: '0', left: '0', zIndex: '-1', pointerEvents: 'none' });
   document.body.prepend(css.domElement);
-  Object.assign(renderer.domElement.style, { position: 'relative', zIndex: '1' });
   const cssScene = new THREE.Scene();
   const holder = document.createElement('div');
   Object.assign(holder.style, { width: `${PX}px`, height: `${Math.round(PX * (size.y / size.x))}px`, background: '#000' });

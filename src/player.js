@@ -233,11 +233,12 @@ export function createPlayer(scene, camera, world) {
       updateRider(dt, 0);
     } else if (mode === 'riding') {
       input = bikeInput();
-      // Brake + gas while (nearly) stopped: the brake holds the bike, the clutch is in,
-      // and the engine revs freely. Let go of the brake to launch.
-      revving = input.brake > 0 && input.throttle > 0 && Math.abs(bike.state.speed) < 1.5;
-      // (Plain S at a standstill paddles backwards, so while revving the brake only stops
-      // the bike rolling forward and otherwise it stays parked)
+      // Brake + gas while slow: the brake stops and holds the bike, the clutch is in, and
+      // the engine revs freely. Let go of the brake to launch. (Plain S at a standstill
+      // paddles backwards, so while revving the brake only stops forward rolling and any
+      // backward roll is stopped too.)
+      revving = input.brake > 0 && input.throttle > 0 && Math.abs(bike.state.speed) < 4;
+      if (revving && bike.state.speed < 0) bike.state.speed *= Math.exp(-dt * 10);
       bike.update(dt, revving ? { ...input, throttle: 0, brake: bike.state.speed > 0.05 ? 1 : 0 } : input);
       if (bike.state.crashed) ejectRider();
       else updateRider(dt, input.lean);
