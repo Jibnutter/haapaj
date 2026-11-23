@@ -25,7 +25,7 @@ export function createEngineSound() {
   let ctx = null;
   let nodes = null;
   let sample = null; // { source } when a recording is used
-  const engine = { rpm: IDLE_RPM, gear: 1, shiftCut: 0, running: false, level: 0 };
+  const engine = { rpm: IDLE_RPM, gear: 1, shiftCut: 0, running: false, level: 0, throttle: 0, limiter: 0 };
 
   // Browsers only allow audio after the player has pressed a key or clicked
   function start() {
@@ -66,12 +66,15 @@ export function createEngineSound() {
   function update(dt, bike, distance) {
     // ---- RPM and gearbox ----------------------------------------------------
     const speed = Math.abs(bike.speed);
-    const throttle = bike.running ? bike.throttle : 0;
+    // The grip twists open over a moment instead of jumping (the key is on/off)
+    const want = bike.running ? bike.throttle : 0;
+    engine.throttle += (want - engine.throttle) * Math.min(1, dt * (want > engine.throttle ? 14 : 22));
+    let throttle = engine.throttle;
     const wheelRpm = (gear) => speed * GEARS[gear - 1];
     const freeRev = !bike.rearGrounded || speed < 2; // in the air, or clutch in at low speed
 
     if (!freeRev && engine.shiftCut <= 0) {
-      if (engine.rpm > SHIFT_UP_RPM && engine.gear < GEARS.length && throttle > 0) {
+      if (engine.rpm > SHIFT_UP_RPM && engine.gear < GEARS.length && throttle > 0.5) {
         engine.gear++;
         engine.shiftCut = 0.12;
       } else if (engine.gear > 1 && wheelRpm(engine.gear) < SHIFT_DOWN_RPM) {
@@ -81,28 +84,41 @@ export function createEngineSound() {
     if (speed < 1) engine.gear = 1;
     engine.shiftCut = Math.max(0, engine.shiftCut - dt);
 
-    let target;
-    if (freeRev) {
-      target = IDLE_RPM + throttle * (REDLINE - IDLE_RPM);
+    // Rev limiter: at the redline the ignition cuts in short bursts (brap-brap-brap)
+    engine.limiter = Math.max(0, engine.limiter - dt);
+    if (engine.rpm >= REDLINE - 60 && throttle > 0.3 && engine.limiter <= 0) engine.limiter = 0.085;
+    if (engine.limiter > 0.035) throttle = 0; // ~50 ms cut, ~35 ms firing again
+
+    if (!bike.running) {
+      engine.rpm = Math.max(0, engine.rpm - 6000 * dt);
+    } else if (freeRev) {
+      // Free revving: the throttle pulls hardest in the powerband, the light flywheel
+      // lets it drop fast from high revs, then it settles back to idle
+      const pull = throttle * 24000 * torqueCurve(engine.rpm);
+      const drag = (1 - throttle) * (900 + Math.max(0, engine.rpm - IDLE_RPM) * 1.5) * Math.min(1, Math.max(0, engine.rpm - IDLE_RPM) / 400);
+      engine.rpm += (pull - drag) * dt;
+      if (engine.rpm < IDLE_RPM) engine.rpm += (IDLE_RPM - engine.rpm) * Math.min(1, dt * 6);
     } else {
-      target = Math.max(IDLE_RPM, wheelRpm(engine.gear));
-      if (engine.gear === 1 && throttle > 0) target = Math.max(target, 3500 + throttle * 2500); // clutch slip
+      // In gear the revs follow the rear wheel (with a slipping clutch in first)
+      let target = Math.max(IDLE_RPM, wheelRpm(engine.gear));
+      if (engine.gear === 1 && throttle > 0) target = Math.max(target, 3500 + throttle * 2500);
+      const rate = 40000;
+      engine.rpm += Math.sign(target - engine.rpm) * Math.min(Math.abs(target - engine.rpm), rate * dt);
     }
-    if (!bike.running) target = 0;
-    target = Math.min(target, REDLINE);
-    const rate = target > engine.rpm ? (freeRev ? 22000 : 40000) : (freeRev ? 9000 : 40000);
-    engine.rpm += Math.sign(target - engine.rpm) * Math.min(Math.abs(target - engine.rpm), rate * dt);
+    engine.rpm = Math.min(engine.rpm, REDLINE);
 
     if (!ctx || !nodes) return;
 
     // ---- Sound ----------------------------------------------------------------
     const now = ctx.currentTime;
     const load = engine.shiftCut > 0 ? 0 : throttle;
+    // Overrun: off the gas with the revs up, unburnt mixture crackles in the pipe
+    const overrun = bike.running && load < 0.1 ? Math.min(1, Math.max(0, (engine.rpm - 2300) / 3000)) : 0;
     const rev = Math.min(engine.rpm / REDLINE, 1);
     const smooth = 0.03;
 
-    // Louder on the gas; quieter off it
-    let level = bike.running ? 0.12 + load * 0.3 + rev * 0.08 : 0;
+    // Louder on the gas, quieter off it, but the overrun crackle stays loud
+    let level = bike.running ? 0.12 + load * 0.3 + rev * 0.08 + overrun * 0.34 : 0;
     if (sample && load === 0 && engine.rpm > 3500 && Math.random() < 0.35) {
       level *= 0.25 + Math.random() * 0.5; // misfire flutter on the overrun (the synth skips beats itself)
     }
@@ -119,26 +135,44 @@ export function createEngineSound() {
       p.get('rpm').setTargetAtTime(Math.max(engine.rpm, 1), now, smooth);
       p.get('load').setTargetAtTime(load, now, smooth);
       p.get('pipe').setTargetAtTime(powerband, now, 0.08);
+      p.get('overrun').setTargetAtTime(overrun, now, 0.05);
       nodes.tone.frequency.setTargetAtTime(1800 + rev * 3500 + load * 3000, now, smooth);
       nodes.synthGain.gain.setTargetAtTime(engine.level * 2.4, now, smooth);
     }
 
-    // Exhaust pops when you chop the throttle at high revs
-    if (bike.running && load === 0 && engine.rpm > 5000 && Math.random() < dt * 6) {
+    // Bigger exhaust pops now and then when you chop the throttle at high revs
+    if (overrun > 0.3 && Math.random() < dt * 9 * overrun) {
       const g = nodes.popGain.gain;
       g.cancelScheduledValues(now);
-      g.setValueAtTime(0.5 * attenuation, now);
-      g.exponentialRampToValueAtTime(0.001, now + 0.06);
+      g.setValueAtTime((0.6 + Math.random() * 0.5) * attenuation, now);
+      g.exponentialRampToValueAtTime(0.001, now + 0.03 + Math.random() * 0.05);
     }
   }
 
   return { update, engine };
 }
 
+// How hard the engine pulls at a given rpm (0..1): weak low down, a surge when the pipe
+// comes on around 7000, flat on top, fading toward the redline
+function torqueCurve(rpm) {
+  const x = rpm / 1000;
+  if (x < 6) return 0.45 + x * 0.04;
+  if (x < 8) return 0.69 + (x - 6) * 0.155;
+  if (x < 10) return 1;
+  return Math.max(0.6, 1 - (x - 10) * 0.4);
+}
+
 function buildSynth(ctx) {
   const master = ctx.createGain();
   master.gain.value = 0.65; // keeps the loudest state (redline, full gas) just under clipping
-  master.connect(ctx.destination);
+  // Fast limiter so the sharpest overrun cracks stay crisp instead of clipping
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -3;
+  limiter.knee.value = 2;
+  limiter.ratio.value = 20;
+  limiter.attack.value = 0.001;
+  limiter.release.value = 0.08;
+  master.connect(limiter).connect(ctx.destination);
 
   // Engine (worklet) -> tone (low-pass, opens up on the gas) -> level
   const synthGain = ctx.createGain();
@@ -184,6 +218,7 @@ class TwoStroke extends AudioWorkletProcessor {
       { name: 'rpm', defaultValue: 1900, minValue: 1, maxValue: 20000 },
       { name: 'load', defaultValue: 0, minValue: 0, maxValue: 1 },
       { name: 'pipe', defaultValue: 0, minValue: 0, maxValue: 1 },
+      { name: 'overrun', defaultValue: 0, minValue: 0, maxValue: 1 },
     ];
   }
   constructor() {
@@ -197,18 +232,38 @@ class TwoStroke extends AudioWorkletProcessor {
     this.loop = 0; // low-pass state inside the pipe loop
     this.ringA = 0; this.ringB = 0; // fin ring resonator
     this.dcIn = 0; this.dcOut = 0;
-    this.skipped = false;
+    this.skipped = 0;
+    this.crack = 0; // sharp crack: mixture going off in the pipe on the overrun
   }
-  fire(rpm, load) {
+  fire(rpm, load, overrun) {
+    // Overrun (smattrande): most firings fail, and the ones that go off are uneven,
+    // some weak, some a hard crack
+    if (overrun > 0.05) {
+      if (this.skipped < 3 && Math.random() < 0.35 + 0.3 * overrun) {
+        this.skipped++;
+        return;
+      }
+      this.skipped = 0;
+      if (Math.random() < 0.25 + 0.45 * overrun) {
+        const hit = (0.9 + Math.random() * 0.9) * (0.6 + 0.4 * overrun);
+        this.crack = hit;
+        this.env = hit * 0.8;
+        this.rasp = hit * 1.3;
+      } else {
+        this.env = 0.15 + Math.random() * 0.2;
+        this.rasp = this.env * 0.6;
+      }
+      return;
+    }
     // Skip beats at idle and off the throttle, more at higher revs; rarely on the gas.
     // Never twice in a row, so it stays a rhythm (ring-ding, ring-ding) not silence.
     const off = load < 0.08;
     const skip = off ? (rpm < 2600 ? 0.3 : 0.55) : 0.04 * (1 - load);
     if (!this.skipped && Math.random() < skip) {
-      this.skipped = true;
+      this.skipped = 1;
       return;
     }
-    this.skipped = false;
+    this.skipped = 0;
     const strength = (0.45 + 0.55 * Math.max(load, off ? 0.15 : 0)) * (0.8 + Math.random() * 0.35);
     this.env = strength;
     this.rasp = strength * (0.5 + 0.5 * load);
@@ -217,18 +272,19 @@ class TwoStroke extends AudioWorkletProcessor {
     const out = outputs[0][0];
     if (!out) return true;
     const sr = sampleRate;
-    const rpmP = parameters.rpm, loadP = parameters.load, pipeP = parameters.pipe;
+    const rpmP = parameters.rpm, loadP = parameters.load, pipeP = parameters.pipe, overP = parameters.overrun;
     for (let i = 0; i < out.length; i++) {
       const rpm = rpmP.length > 1 ? rpmP[i] : rpmP[0];
       const load = loadP.length > 1 ? loadP[i] : loadP[0];
       const pipe = pipeP.length > 1 ? pipeP[i] : pipeP[0];
+      const overrun = overP.length > 1 ? overP[i] : overP[0];
       const f = rpm / 60;
 
       this.phase += 1 / sr;
       if (this.phase >= this.period) {
         this.phase -= this.period;
         this.period = (1 / f) * (1 + (Math.random() - 0.5) * 0.06); // a little uneven
-        this.fire(rpm, load);
+        this.fire(rpm, load, overrun);
       }
 
       // Each pulse is short: a fixed few milliseconds, but never longer than ~40% of a
@@ -237,6 +293,7 @@ class TwoStroke extends AudioWorkletProcessor {
       const decay = Math.exp(-1 / (sr * tau));
       this.env *= decay;
       this.rasp *= Math.exp(-1 / (sr * tau * 0.6));
+      this.crack *= Math.exp(-1 / (sr * 0.0009)); // under a millisecond: a snap
       const noise = Math.random() * 2 - 1;
       const excite = this.env * (0.9 + 0.25 * noise) + this.rasp * noise * 0.85;
 
@@ -262,7 +319,7 @@ class TwoStroke extends AudioWorkletProcessor {
       this.ringB = this.ringA;
       this.ringA = ring;
 
-      let y = inPipe * (0.7 + 0.3 * pipe) + ring * 0.12;
+      let y = inPipe * (0.7 + 0.3 * pipe) + ring * 0.12 + this.crack * (noise * 0.9 + 0.6);
       // Remove DC, then saturate like an overdriven exhaust note
       const dc = y - this.dcIn + 0.995 * this.dcOut;
       this.dcIn = y;
