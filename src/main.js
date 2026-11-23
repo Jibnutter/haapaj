@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createWorld } from './world.js';
-import { createPlayer } from './player.js';
+import { createPlayer, SPAWN } from './player.js';
 import { createDayNight } from './daynight.js';
 import { createPostProcessing } from './post.js';
 import { createTv } from './tv.js';
@@ -60,7 +60,7 @@ controls.maxPolarAngle = Math.PI / 2 - 0.05; // don't go below the ground
 if (import.meta.env.DEV) window.haapaj = { scene, camera, controls, world, player, dayNight, jobs, phone };
 const focus = player.getFocus(new THREE.Vector3());
 controls.target.copy(focus).setY(focus.y + CAMERA_TARGET_HEIGHT);
-camera.position.copy(focus).add(new THREE.Vector3(1, 4, 14)); // start behind, looking north at the bike shop
+camera.position.copy(focus).add(new THREE.Vector3(1, 4, 14)); // (replaced by the start screen camera, then Play)
 
 // ---- First person / third person -----------------------------------------------------
 // On foot (walking, sitting, lying) the view is always first person: the mouse aims the
@@ -205,11 +205,11 @@ const start = createStartScreen({
   onPlay() {
     rain.set(0);
     clearing = true;
-    // Start on foot by the bike shop, looking north at it (first person picks this up)
+    // Start on foot at home, looking at your moped (first person picks this up)
     player.getFocus(focus);
     camera.fov = THIRD_PERSON_FOV;
     camera.position.copy(focus).setY(focus.y + 1.7);
-    camera.lookAt(focus.x, focus.y + 1.6, focus.z - 10);
+    camera.lookAt(SPAWN.bike.x, focus.y + 1.2, SPAWN.bike.z);
   },
 });
 function updateMenu(dt) {

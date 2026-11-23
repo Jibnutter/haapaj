@@ -18,6 +18,12 @@ const GRAVITY = 14;
 const CRASH_RESET_TIME = 3; // s before you're put back on the bike after a crash
 const SOUND_GEARING_SPEED = 25; // m/s, the top speed the engine sound's gearbox is tuned for
 const SAVED_BIKE_KEY = 'haapajarvi.bike';
+// Where you start: in front of home (the apartment door is at x -28, z -12, facing the
+// street), the moped parked beside you, nose toward the street. You face the moped.
+export const SPAWN = {
+  person: { x: -28, z: -9.6, yaw: Math.atan2(2.6, 0.4) },
+  bike: { x: -25.4, z: -9.2, yaw: Math.PI / 2 },
+};
 
 // The player: a person you walk around with, who can ride the bike.
 //
@@ -31,14 +37,16 @@ const SAVED_BIKE_KEY = 'haapajarvi.bike';
 // Riding into the bike shop's garage opens a menu where you pick which moped to ride.
 // world: { heightAt, surfaceAt, colliders } from createWorld.
 export function createPlayer(scene, camera, world) {
-  // Start outside the bike shop, with the bike parked next to you
+  // Start at home (Koti): outside the apartment's front door, with the bike parked next
+  // to you. SPAWN is also where main.js points the camera when you press Play.
   const person = createPerson();
-  person.position.set(28, 0, -7.5);
+  person.position.set(SPAWN.person.x, 0, SPAWN.person.z);
+  person.rotation.y = SPAWN.person.yaw;
   scene.add(person);
 
   const bike = createMoped(world);
   scene.add(bike.object);
-  bike.placeAt(33, -8.6, Math.PI / 2);
+  bike.placeAt(SPAWN.bike.x, SPAWN.bike.z, SPAWN.bike.yaw);
   bike.setBike(loadSavedBike() ?? bike.bike.id);
 
   // Garage: opens when you ride in, and again only after you've ridden out
