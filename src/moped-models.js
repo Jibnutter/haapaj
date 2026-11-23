@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createFiddyEngine } from './engine-model.js';
 
 // The 3D models a moped can look like, and how to rig each one: which parts spin with
 // the wheels and which turn with the handlebars, where the rider sits and where the
@@ -29,7 +30,9 @@ const MODELS = {
     },
     paintMaterial: 'material_0', // the plain white material on the frame and plastics
     exhaust: true, // has a mount for the krm expansion chamber
-    // m, body frame: up from the ground, forward from the middle between the wheels
+    // m, body frame: up from the ground, forward from the middle between the wheels.
+    // engine: where the 50cc engine block sits, in the empty triangle of the frame
+    engine: { up: 0.46, fwd: -0.04, scale: 1.1 },
     seat: { up: 0.06, fwd: -0.22 },
     riderPose: { legs: -0.55, arms: -1.05, spread: 0.18 },
     headlight: { up: 1.01, fwd: 0.59 },
@@ -98,6 +101,13 @@ export function createRig(name, onLoad) {
     headlight: toSteer(def.headlight.up - WHEEL_RADIUS, def.headlight.fwd - wheelbase / 2, def.rake),
     headlightTarget: toSteer(def.headlight.up - WHEEL_RADIUS - 1.75, def.headlight.fwd - wheelbase / 2 + 10.6, def.rake),
   };
+
+  if (def.engine) {
+    const engine = createFiddyEngine();
+    engine.position.set(0, def.engine.up, def.engine.fwd);
+    engine.scale.setScalar(def.engine.scale ?? 1);
+    root.add(engine);
+  }
 
   loader.load(def.url, (gltf) => {
     const model = def.split ? splitModel(gltf.scene, def) : gltf.scene;
