@@ -6,12 +6,12 @@
 // whose `flash` makes lightning.
 
 const LORE = [
-  ['Kaarenlathi', 'A small town at the end of a long road, where the lake bends like a bow – that is what the name means, if you ask the old men at the S-market. Nobody asks them.'],
-  ['The mopeds', 'Every kid in Kaarenlathi has a moped by fifteen and a bored-out cylinder by sixteen. The bike shop on the main street sells the parts, the garage behind it fits them, and the dirt jumps south of the crossroads are where you find out if it was worth it.'],
-  ['The S-market', 'Open until late, lit up in blue. Milk, crisps, energy drinks and 2-stroke oil – everything a person needs. The clerk has seen you steal before. Take a basket.'],
-  ['Work', 'There is not much honest work here. The pizzeria on the main street always needs a driver. For the rest, there are men in black hoodies on the corners who pay well and ask you not to ask questions.'],
-  ['The fence', 'Kaarenlathi is ringed by a chain-link fence, and beyond it the forest goes on further than anyone has walked. No one remembers who put the fence up. Everyone agrees not to climb it.'],
-  ['Home', 'A ground-floor flat behind the S-market, one bare bulb, a mattress on the floor and a fridge that hums. It is not much. It is yours.'],
+  ['Kaarenlathi', 'A small Finnish town that ended up on the wrong side of the map. Kaarenlathi lies cut off from the rest of Finland, surrounded on every side by Russia.'],
+  ['After the Cold War', 'When the Cold War ended and the borders were drawn again, Russia let Finland keep the town, even though it sat a long way from the rest of the country. Nobody quite knows why. The old men at the S-market each have their own theory.'],
+  ['The fence', 'The chain-link fence around the town is the border. Beyond it the forest is Russia. Nobody climbs it.'],
+  ['Getting out', 'Leaving Kaarenlathi is hard. You need special permission, papers that take months, and a reason good enough for both sides of the border. Most people who are born here stay here.'],
+  ['Crime', 'A town nobody can leave and nobody watches is a good place to do business. There is a lot of crime in Kaarenlathi now. Men in black hoodies stand on the corners and pay well for courier runs – and worse – as long as you don\'t ask what you\'re carrying.'],
+  ['The mopeds', 'There is not much for young people to do inside the fence, so they ride. Moped culture is huge among the youngsters: everyone has one by fifteen and a bored-out cylinder by sixteen. The bike shop on the main street sells the parts, its garage fits them, and the dirt jumps south of the crossroads are where you find out if it was worth it.'],
 ];
 
 export function createStartScreen({ onPlay, clock }) {
@@ -51,7 +51,7 @@ export function createStartScreen({ onPlay, clock }) {
 
   function render() {
     if (view === 'menu') {
-      root.innerHTML = `<h1>KAARENLATHI</h1><div class="tag">a moped town in the rain</div>
+      root.innerHTML = `<h1>KAARENLATHI</h1><div class="tag">The isolated town of Finland</div>
         <div class="menu">${['PLAY', 'LORE'].map((label, i) => `<button data-i="${i}" class="${i === selected ? 'on' : ''}">${label}</button>`).join('')}</div>
         <div class="hint">↑ ↓ choose · Enter select</div>`;
     } else {
