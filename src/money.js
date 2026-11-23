@@ -1,7 +1,7 @@
 // Your money: one wallet shared by the shop (spending), jobs (earning) and the phone
 // (showing it). Saved between visits (localStorage); new players start with START.
 
-const KEY = 'haapajarvi.money';
+const KEY = 'haapajarvi.money'; // (the town's old name; kept so saved money isn't lost)
 const START = 30; // €
 
 function load() {

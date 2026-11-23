@@ -260,7 +260,7 @@ export function createPhone({ wallet, clock, jobs, player, colliders }) {
     if (!open) return;
     if (app === 'home') {
       home.querySelector('[data-big-clock]').textContent = time;
-      home.querySelector('[data-day]').textContent = `Day ${clock.day} · Haapajärvi`;
+      home.querySelector('[data-day]').textContent = `Day ${clock.day} · Kaarenlathi`;
       home.querySelector('[data-money]').textContent = euro(wallet.money);
     } else if (app === 'map') {
       drawMap();
