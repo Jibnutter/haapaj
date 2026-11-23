@@ -5,6 +5,7 @@ import { flatRect } from './surfaces.js';
 import { createBuilding, createBikeShop, createGarage, createSMarket } from './buildings.js';
 import { createJumps, heightAt, JUMPS_AREA } from './jumps.js';
 import { createApartment } from './apartment.js';
+import { createForest } from './forest.js';
 import { createTown } from './town.js';
 
 export { WORLD_SIZE };
@@ -84,7 +85,9 @@ export function createWorld(scene) {
 
   // The rest of the town: generated blocks, parks and streetlights
   const town = createTown(scene);
-  const colliders = [...special, ...town.colliders];
+  // Around it all: a fence at the edge of the world, and forest beyond
+  const forest = createForest(scene);
+  const colliders = [...special, ...town.colliders, ...forest.colliders];
 
   return { sun, hemi, colliders, heightAt, surfaceAt, town, garage, smarket, apartment, apartmentHide: [squareTop.group] };
 }
