@@ -216,14 +216,21 @@ export function createPlayer(scene, camera, world) {
     }
   }
 
+  let revving = false;
   function update(dt) {
     let input = null;
+    revving = false;
     if (garageMenu.isOpen) {
       bike.update(dt); // parked while you choose
       updateRider(dt, 0);
     } else if (mode === 'riding') {
       input = bikeInput();
-      bike.update(dt, input);
+      // Brake + gas while (nearly) stopped: the brake holds the bike, the clutch is in,
+      // and the engine revs freely. Let go of the brake to launch.
+      revving = input.brake > 0 && input.throttle > 0 && Math.abs(bike.state.speed) < 1.5;
+      // (Plain S at a standstill paddles backwards, so while revving the brake only stops
+      // the bike rolling forward and otherwise it stays parked)
+      bike.update(dt, revving ? { ...input, throttle: 0, brake: bike.state.speed > 0.05 ? 1 : 0 } : input);
       if (bike.state.crashed) ejectRider();
       else updateRider(dt, input.lean);
       checkGarage();
@@ -239,7 +246,7 @@ export function createPlayer(scene, camera, world) {
     camera.getWorldPosition(cameraPos);
     sound.update(dt, {
       // Short-geared bikes rev higher at the same speed
-      speed: bike.state.speed * (SOUND_GEARING_SPEED / bike.bike.topSpeed),
+      speed: revving ? 0 : bike.state.speed * (SOUND_GEARING_SPEED / bike.bike.topSpeed),
       throttle: input ? input.throttle : 0,
       rearGrounded: bike.state.grounded[1],
       running: mode === 'riding',
@@ -323,7 +330,7 @@ function createHud() {
           text += deg >= 20 ? ` · ${jump.clean ? 'Whip' : 'Sketchy whip'} ${deg}° · ${jump.air.toFixed(1)} s air`
             : ` · ${jump.air.toFixed(1)} s air`;
         }
-        helpText = 'W gas · S brake · A/D steer · ↑/↓ lean · ←/→ whip (in the air) · R reset'
+        helpText = 'W gas · S brake · S+W rev it · A/D steer · ↑/↓ lean · ←/→ whip (in the air) · R reset'
           + (Math.abs(state.speed) < 1.5 ? ' · E get off' : '');
       } else if (mode === 'crashed') {
         text = `Crashed! ${state.crashReason}`;
