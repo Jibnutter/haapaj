@@ -123,6 +123,8 @@ export function createPerson({
   head.add(eye);
   person.userData.head = head;
   person.userData.eye = eye;
+  // userData.carry: true while holding something in the right hand (the arm hangs still)
+  person.userData.carry = false;
 
   const arms = [-1, 1].map((side) => {
     const shoulder = group(torso, side * SHOULDER.x, SHOULDER.y, 0);
@@ -137,6 +139,7 @@ export function createPerson({
     mesh(new THREE.CapsuleGeometry(0.012, 0.035, 4, 8), skinMat, wrist, side * -0.012, -0.04, 0.045).rotation.x = 0.6;
     return { shoulder, elbow, wrist, side };
   });
+  person.userData.rightHand = arms[0].wrist; // side -1 is the person's right (they face +z)
 
   // ---- Animation ---------------------------------------------------------------------------
   let phase = 0;
@@ -331,6 +334,13 @@ export function createPerson({
     });
     arms.forEach((arm) => {
       const swing = arm.side * s; // arms swing opposite to their legs
+      if (person.userData.carry && arm.side < 0) { // right hand: holding a basket by its handle
+        toX(arm.shoulder, swing * 0.08 * amp, k);
+        arm.shoulder.rotation.z += (-0.16 - arm.shoulder.rotation.z) * k; // a little out from the leg
+        toX(arm.elbow, -0.08, k);
+        toX(arm.wrist, 0, k);
+        return;
+      }
       toX(arm.shoulder, swing * 0.42 * amp, k);
       arm.shoulder.rotation.z += (arm.side * 0.07 - arm.shoulder.rotation.z) * k; // hang a little away from the body
       toX(arm.elbow, -0.12 - amp * (0.25 + 0.35 * Math.max(0, -swing)), k); // bends more when forward

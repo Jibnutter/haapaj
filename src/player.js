@@ -65,7 +65,7 @@ export function createPlayer(scene, camera, world) {
     }
     if (e.repeat) return;
     if (e.code === 'KeyE' && mode !== 'sitting') toggleRide();
-    if (e.code === 'KeyF' && !world.apartment.interact(shop.bag, seating)) shop.interact();
+    if (e.code === 'KeyF' && !world.apartment.interact(shop.bag, seating)) shop.interact(person);
     if (e.code === 'KeyR' && mode !== 'walking') resetBike();
   });
   addEventListener('keyup', (e) => keys.delete(e.code));

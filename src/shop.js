@@ -83,7 +83,7 @@ export function createShop(scene, smarket, camera) {
         mesh.position.set(x, y, shelf.z);
         mesh.rotation.y = shelf.side > 0 ? 0 : Math.PI; // label faces the aisle
         scene.add(mesh);
-        items.push({ mesh, product, home: mesh.position.clone() });
+        items.push({ mesh, product, home: mesh.position.clone(), homeRot: mesh.rotation.clone(), onShelf: true });
       }
     });
   });
@@ -97,19 +97,160 @@ export function createShop(scene, smarket, camera) {
   const clerkCollider = { x: kx, z: kz, hw: 0.3, hd: 0.3, rot: 0 };
 
   const wallet = { money: START_MONEY };
-  const basket = []; // items picked up, not paid
+  const basket = []; // items in the basket, not paid: { mesh, product, home, homeRot }
   const bag = []; // product ids you have bought
   let target = null; // the product you'd take with F
   let atRegister = false;
+  let atBaskets = false;
   let wasInside = false;
   let message = '';
   let messageTime = 0;
-
   const ui = createShopUi();
 
   function say(text) {
     message = text;
     messageTime = 3.5;
+  }
+
+  // ---- Baskets: a stack by the door; you carry one in your right hand ----
+  const stackSpot = smarket.baskets;
+  const stack = [];
+  for (let i = 0; i < 6; i++) {
+    const b = createBasketMesh();
+    b.position.set(stackSpot.x, 0.05 + i * 0.045, stackSpot.z);
+    b.rotation.y = 0.04 * (i % 2 ? 1 : -1);
+    b.userData.handle.visible = false; // handles folded down in the stack
+    scene.add(b);
+    stack.push(b);
+  }
+  stack.at(-1).visible = false; // the one you can take is shown in your hand instead
+  const held = createBasketMesh();
+  held.visible = false;
+  scene.add(held);
+  let holding = false;
+  const handPos = new THREE.Vector3();
+  // Slots for products in the basket (basket frame): 3 across x 2 along, then a second layer
+  const slot = (i) => new THREE.Vector3(((i % 2) - 0.5) * 0.12, 0.03 + Math.floor(i / 6) * 0.07, (Math.floor(i / 2) % 3 - 1) * 0.12);
+  const IN_BASKET = 0.5; // products are shown this size in the basket
+
+  function takeBasket(person) {
+    holding = true;
+    person.userData.carry = true;
+    held.visible = true;
+    stack.at(-1).visible = false;
+  }
+  function returnBasket(person) {
+    holding = false;
+    person.userData.carry = false;
+    held.visible = false;
+  }
+
+  // ---- Moving products: flying into the basket, onto the belt, along the belt ----
+  const flights = []; // { item, from, to(): Vector3, t, time, then() }
+  function fly(item, to, time, then) {
+    const from = new THREE.Vector3();
+    item.mesh.getWorldPosition(from);
+    scene.attach(item.mesh);
+    flights.push({ item, from, to, t: 0, time, then, scale0: item.mesh.scale.x });
+  }
+  function updateFlights(dt) {
+    for (let i = flights.length - 1; i >= 0; i--) {
+      const f = flights[i];
+      f.t = Math.min(1, f.t + dt / f.time);
+      const e = f.t * f.t * (3 - 2 * f.t);
+      const to = f.to();
+      f.item.mesh.position.lerpVectors(f.from, to, e);
+      f.item.mesh.position.y += Math.sin(f.t * Math.PI) * 0.25; // a little arc
+      if (f.scaleTo) f.item.mesh.scale.setScalar(THREE.MathUtils.lerp(f.scale0, f.scaleTo, e));
+      if (f.t >= 1) {
+        flights.splice(i, 1);
+        f.then?.();
+      }
+    }
+  }
+
+  function putInBasket(item) {
+    item.onShelf = false;
+    basket.push(item);
+    const index = basket.length - 1;
+    const f = { to: () => held.localToWorld(slot(index).clone()) };
+    fly(item, f.to, 0.45, () => {
+      held.attach(item.mesh);
+      item.mesh.position.copy(slot(index));
+      item.mesh.rotation.set(0, 0, 0);
+      item.mesh.scale.setScalar(IN_BASKET);
+    });
+    flights.at(-1).scaleTo = IN_BASKET;
+  }
+
+  // ---- Checkout: one by one onto the belt, along it to the scanner, beep, into the bag ----
+  const belt = smarket.register.belt;
+  const bagging = smarket.register.bagging;
+  const BELT_SPEED = 0.55; // m/s
+  const GAP = 0.2; // m between things on the belt
+  let checkout = null; // { queue, onBelt: [{ item, z, scanned }], wait, sum }
+
+  function startCheckout() {
+    const sum = Math.round(total() * 100) / 100;
+    if (sum > wallet.money + 1e-9) {
+      say(`Kassa: Se tekee ${euro(sum)}, mutta sinulla on vain ${euro(wallet.money)}. Jätä jotain pois.`);
+      return;
+    }
+    checkout = { queue: [...basket], onBelt: [], wait: 0, sum, landing: 0 };
+    say('Kassa: Hei! Laitetaan tuotteet hihnalle.');
+  }
+
+  function updateCheckout(dt) {
+    if (!checkout) return;
+    const c = checkout;
+    // Next product from the basket onto the start of the belt, when there's room
+    c.wait -= dt;
+    const last = c.onBelt.at(-1);
+    if (c.queue.length && c.wait <= 0 && c.landing === 0 && (!last || last.z > belt.z0 + GAP)) {
+      const item = c.queue.shift();
+      basket.splice(basket.indexOf(item), 1);
+      c.landing++;
+      const spot = new THREE.Vector3(belt.x, belt.y, belt.z0);
+      fly(item, () => spot, 0.4, () => {
+        item.mesh.rotation.set(0, -Math.PI / 2, 0); // label toward the customer
+        c.onBelt.push({ item, z: belt.z0, scanned: false });
+        c.landing--;
+      });
+      flights.at(-1).scaleTo = 1;
+      c.wait = 0.35;
+    }
+    // Along the belt, keeping a gap behind the one in front; beep over the scanner
+    let moving = false;
+    let ahead = Infinity;
+    for (let i = 0; i < c.onBelt.length; i++) {
+      const b = c.onBelt[i];
+      const limit = b.scanned ? bagging.z : Math.min(belt.z1, ahead - GAP);
+      const next = Math.min(limit, b.z + BELT_SPEED * dt);
+      if (next > b.z + 1e-4) moving = true;
+      b.z = next;
+      b.item.mesh.position.set(belt.x, b.scanned ? bagging.y : belt.y, b.z);
+      if (!b.scanned && b.z >= belt.z1 - 1e-3) {
+        b.scanned = true; // the clerk slides it over the scanner
+        ui.beep();
+      }
+      if (b.scanned && b.z >= bagging.z - 1e-3) {
+        // Into your shopping bag
+        b.item.mesh.visible = false;
+        b.item.mesh.scale.setScalar(1);
+        bag.push(b.item.product.id);
+        c.onBelt.splice(i--, 1);
+        continue;
+      }
+      ahead = b.scanned ? Infinity : b.z;
+    }
+    if (moving) belt.texture.offset.y -= (BELT_SPEED * dt) / 1.6 * belt.texture.repeat.y;
+    // All done: pay
+    if (!c.queue.length && !c.onBelt.length && !c.landing) {
+      wallet.money = Math.round((wallet.money - c.sum) * 100) / 100;
+      say(`Kassa: ${euro(c.sum)}, kiitos! Hyvää päivänjatkoa!`);
+      ui.paid();
+      checkout = null;
+    }
   }
 
   // person: the player's Object3D; walking: on foot (you can't shop from the bike)
@@ -118,25 +259,42 @@ export function createShop(scene, smarket, camera) {
     const inside = smarket.isInside(p);
 
     // Walking out with things you haven't paid for
-    if (wasInside && !inside && basket.length) {
+    if (wasInside && !inside && basket.length && !checkout) {
       for (const item of basket.splice(0)) putBack(item);
       say('PIIP PIIP! Hälytys – maksamattomat tuotteet palautettiin hyllyyn.');
       ui.alarm();
     }
+    // The basket goes back on the stack when you leave or get on the bike
+    if (holding && (!inside || !walking) && !checkout) {
+      for (const item of basket.splice(0)) putBack(item);
+      returnBasket(person);
+    }
     // Shelves are restocked while you're away
-    if (!inside && wasInside) for (const item of items) if (!item.mesh.visible && !basket.includes(item)) putBack(item);
+    if (!inside && wasInside && !checkout) for (const item of items) if (!item.onShelf && !basket.includes(item)) putBack(item);
     wasInside = inside;
+    stack.at(-1).visible = !holding;
 
-    // The nearest product in front of you, within reach
+    // The basket hangs from your right hand, upright
+    if (holding) {
+      person.userData.rightHand.localToWorld(handPos.set(0, -0.06, 0));
+      held.position.copy(handPos).y -= held.userData.handleTop;
+      held.rotation.set(0, person.rotation.y, 0);
+      held.updateMatrixWorld(true);
+    }
+    updateFlights(dt);
+    updateCheckout(dt);
+
+    // The product you're pointing at, within reach
     if (target) target.mesh.material.emissive.setHex(0x000000);
     target = null;
     atRegister = false;
+    atBaskets = false;
     if (inside && walking) {
       // Pointed at with the mouse (or the middle of the screen in first person)
       const locked = !!document.pointerLockElement;
       if (locked || mouseSeen) {
         raycaster.setFromCamera(locked ? screenPos.set(0, 0, 0) : mouse, camera);
-        const visible = items.filter((item) => item.mesh.visible);
+        const visible = items.filter((item) => item.onShelf);
         const hit = raycaster.intersectObjects(visible.map((item) => item.mesh), false)[0];
         if (hit) {
           const item = visible.find((it) => it.mesh === hit.object);
@@ -149,7 +307,7 @@ export function createShop(scene, smarket, camera) {
       const fz = Math.cos(person.rotation.y);
       let best = REACH;
       for (const item of items) {
-        if (!item.mesh.visible) continue;
+        if (!item.onShelf) continue;
         const dx = item.mesh.position.x - p.x;
         const dz = item.mesh.position.z - p.z;
         const d = Math.hypot(dx, dz);
@@ -163,19 +321,23 @@ export function createShop(scene, smarket, camera) {
     if (inside && walking) {
       const c = smarket.register.customer;
       atRegister = Math.hypot(p.x - c.x, p.z - c.z) < PAY_DISTANCE;
+      atBaskets = Math.hypot(p.x - stackSpot.x, p.z - stackSpot.z) < 1.4;
     }
 
-    // The clerk turns their head toward you when you're close
+    // The clerk watches the scanner while scanning, otherwise turns their head toward you
     const head = clerk.userData.head;
-    const toYou = Math.atan2(p.x - kx, p.z - kz) - yaw;
-    const look = Math.hypot(p.x - kx, p.z - kz) < 6 ? THREE.MathUtils.clamp(wrap(toYou), -1, 1) : 0;
+    const lookAt = checkout ? { x: belt.x, z: belt.z1 } : p;
+    const toIt = Math.atan2(lookAt.x - kx, lookAt.z - kz) - yaw;
+    const look = checkout || Math.hypot(p.x - kx, p.z - kz) < 6 ? THREE.MathUtils.clamp(wrap(toIt), -1.2, 1.2) : 0;
     head.rotation.y += (look - head.rotation.y) * Math.min(1, dt * 4);
     clerk.userData.animate(dt, 0);
 
     messageTime = Math.max(0, messageTime - dt);
     let prompt = '';
-    if (atRegister && basket.length) prompt = `F – maksa ${euro(total())} kassalla`;
-    else if (target) prompt = `F – ota ${target.product.name} (${euro(target.product.price)})`;
+    if (checkout) prompt = 'Kassa skannaa tuotteitasi…';
+    else if (atRegister && basket.length) prompt = `F – maksa ${euro(total())} kassalla`;
+    else if (atBaskets) prompt = holding ? (basket.length ? '' : 'F – palauta kori') : 'F – ota ostoskori';
+    else if (target) prompt = holding ? `F – ota ${target.product.name} (${euro(target.product.price)})` : 'Ota ensin ostoskori ovensuusta';
     else if (atRegister) prompt = 'Kassa – ota ensin tuotteita hyllystä';
     ui.render({ prompt, message: messageTime > 0 ? message : '', wallet: wallet.money, basket, bag, inside });
 
@@ -198,29 +360,40 @@ export function createShop(scene, smarket, camera) {
   }
 
   function putBack(item) {
+    scene.attach(item.mesh);
     item.mesh.position.copy(item.home);
+    item.mesh.rotation.copy(item.homeRot);
+    item.mesh.scale.setScalar(1);
     item.mesh.visible = true;
+    item.onShelf = true;
+    const f = flights.findIndex((fl) => fl.item === item);
+    if (f >= 0) flights.splice(f, 1);
   }
 
-  // F: take the product in front of you, or pay at the checkout. Returns true if used.
-  function interact() {
+  // F: take or return a basket, take the product you point at, or pay. Returns true if used.
+  function interact(person) {
+    if (checkout) return true;
     if (atRegister && basket.length) {
-      const sum = Math.round(total() * 100) / 100;
-      if (sum > wallet.money + 1e-9) {
-        say(`Kassa: Se tekee ${euro(sum)}, mutta sinulla on vain ${euro(wallet.money)}. Jätä jotain pois.`);
-        return true;
-      }
-      wallet.money = Math.round((wallet.money - sum) * 100) / 100;
-      bag.push(...basket.map((item) => item.product.id));
-      basket.length = 0; // the bought items stay off the shelf until it's restocked
-      say(`Kassa: ${euro(sum)}, kiitos! Hyvää päivänjatkoa!`);
-      ui.beep();
+      startCheckout();
+      return true;
+    }
+    if (atBaskets && !holding) {
+      takeBasket(person);
+      say('Ostoskori käteen');
+      return true;
+    }
+    if (atBaskets && holding && !basket.length) {
+      returnBasket(person);
       return true;
     }
     if (target) {
-      target.mesh.visible = false;
-      basket.push(target);
+      if (!holding) {
+        say('Ota ensin ostoskori – niitä on ovensuussa vasemmalla.');
+        return true;
+      }
+      putInBasket(target);
       say(`${target.product.name} koriin`);
+      target.mesh.material.emissive.setHex(0x000000);
       target = null;
       return true;
     }
@@ -228,6 +401,51 @@ export function createShop(scene, smarket, camera) {
   }
 
   return { update, interact, colliders: [clerkCollider], wallet, bag };
+}
+
+// A plastic shopping basket: blue walls with a grid of holes, a black rim and a handle
+// arching over the top. Origin at the bottom middle; long side along z.
+// userData.handleTop: height of the top of the handle (where the hand holds it).
+const basketMaterial = (() => {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#1d4fa0';
+  ctx.fillRect(0, 0, 64, 64);
+  ctx.fillStyle = '#0b2550';
+  for (let y = 6; y < 58; y += 12) for (let x = 4; x < 60; x += 10) ctx.fillRect(x, y, 6, 7);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55 });
+})();
+const rimMaterial = new THREE.MeshStandardMaterial({ color: 0x14181f, roughness: 0.5 });
+function createBasketMesh() {
+  const b = new THREE.Group();
+  const L = 0.42;
+  const W = 0.3;
+  const H = 0.2;
+  const add = (geometry, material, x, y, z) => {
+    const m = new THREE.Mesh(geometry, material);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    b.add(m);
+    return m;
+  };
+  add(new THREE.BoxGeometry(W - 0.04, 0.012, L - 0.04), basketMaterial, 0, 0.006, 0); // bottom
+  for (const s of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.01, H, L), basketMaterial, s * (W / 2), H / 2, 0).rotation.z = s * -0.08; // long sides, splayed
+    add(new THREE.BoxGeometry(W, H, 0.01), basketMaterial, 0, H / 2, s * (L / 2)).rotation.x = s * 0.08; // ends
+    add(new THREE.BoxGeometry(0.02, 0.02, L + 0.02), rimMaterial, s * (W / 2 + 0.008), H, 0); // rim
+    add(new THREE.BoxGeometry(W + 0.02, 0.02, 0.02), rimMaterial, 0, H, s * (L / 2 + 0.008));
+  }
+  // Handle: an arch across the top, from one long side to the other
+  const handle = add(new THREE.TorusGeometry(W / 2, 0.009, 6, 20, Math.PI), rimMaterial, 0, H, 0);
+  handle.rotation.y = 0;
+  b.userData.handle = handle;
+  b.userData.handleTop = H + W / 2;
+  return b;
 }
 
 function wrap(a) {
@@ -456,8 +674,12 @@ function createShopUi() {
     crosshair(on) {
       dot.style.display = on ? 'block' : 'none';
     },
-    beep() {
-      tone(1568, 0, 0.12, 'sine', 0.12);
+    beep() { // the scanner
+      tone(2730, 0, 0.11, 'square', 0.05);
+    },
+    paid() {
+      tone(1046, 0, 0.12, 'sine', 0.1);
+      tone(1568, 0.14, 0.2, 'sine', 0.1);
     },
     alarm() {
       for (let i = 0; i < 6; i++) tone(i % 2 ? 1100 : 1500, i * 0.18, 0.16, 'square', 0.06);

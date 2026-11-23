@@ -464,14 +464,39 @@ export function createSMarket(scene, { x0, x1, z0, z1, height = 3.5, wall = '#d9
   const cx = x1 - 2.3;
   const cz = zc - 3.4;
   box(0.9, 0.9, 2.4, cx, 0.45, cz, plain(0x054373), true);
-  box(0.6, 0.04, 2.2, cx, 0.92, cz, plain(0x161616));
-  box(0.35, 0.3, 0.3, cx + 0.1, 1.1, cz + 0.85, plain(0x2a2a2a));
-  box(0.08, 0.14, 0.06, cx - 0.3, 1.0, cz + 0.4, plain(0x3a3a3a));
+  // The belt runs from the customer's end (-z) to the scanner (+z); its ribbed texture
+  // scrolls while things ride on it (shop.js)
+  const beltTex = (() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 16;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillRect(0, 0, 16, 64);
+    ctx.fillStyle = '#2c2c2c';
+    for (let y = 0; y < 64; y += 8) ctx.fillRect(0, y, 16, 3);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 6);
+    return tex;
+  })();
+  const beltMat = new THREE.MeshStandardMaterial({ map: beltTex, roughness: 0.85 });
+  box(0.6, 0.04, 1.6, cx, 0.92, cz - 0.4, [plain(0x161616), plain(0x161616), beltMat, plain(0x161616), plain(0x161616), plain(0x161616)]);
+  box(0.6, 0.02, 0.6, cx, 0.91, cz + 0.85, plain(0x3a3d40, { metalness: 0.5, roughness: 0.4 })); // bagging area
+  // Scanner window in the counter, with its red light
+  box(0.36, 0.012, 0.18, cx, 0.94, cz + 0.5, new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.1, metalness: 0.3 }));
+  box(0.3, 0.004, 0.012, cx, 0.948, cz + 0.5, new THREE.MeshBasicMaterial({ color: 0xff2a1a }));
+  box(0.35, 0.3, 0.3, cx + 0.25, 1.1, cz + 0.85, plain(0x2a2a2a)); // till
+  box(0.08, 0.14, 0.06, cx - 0.3, 1.0, cz + 0.4, plain(0x3a3a3a)); // card reader
   const register = {
     customer: { x: cx - 0.95, z: cz },
     clerk: { x: cx + 0.8, z: cz + 0.4, yaw: -Math.PI / 2 },
-    belt: { x: cx, z: cz - 0.5, y: 0.95 },
+    belt: { x: cx, y: 0.94, z0: cz - 1.1, z1: cz + 0.5, texture: beltTex }, // z1: the scanner
+    bagging: { x: cx, y: 0.92, z: cz + 0.85 },
   };
+  // Shopping baskets stacked on the floor just inside the door, on your left as you come in
+  const baskets = { x: x1 - F - 0.45, z: zc + door / 2 + 0.55 };
+  colliders.push({ x: baskets.x, z: baskets.z, hw: 0.2, hd: 0.26, rot: 0 });
 
   // While the player is inside, hide the floors above and the ceiling so the third-person
   // camera can see in. keepRoof: the camera is first person, inside the room already.
@@ -481,7 +506,7 @@ export function createSMarket(scene, { x0, x1, z0, z1, height = 3.5, wall = '#d9
     for (const o of [...hide, ceiling, ...lightPanels]) o.visible = show;
   }
 
-  return { colliders, update, isInside, shelves, register };
+  return { colliders, update, isInside, shelves, register, baskets };
 }
 
 // Light floor tiles with grey grout, one tile per texture
