@@ -19,6 +19,10 @@
   from [Sketchfab](https://sketchfab.com/3d-models/sleeping-bag-matress-717e9992868a4ecca4643fabaa54bd2f),
   licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
   Used unmodified; scaled and laid on the apartment floor at runtime.
+- **First-person arms** (`public/models/fp-arms.glb`): "First Person arms" by [DJMaesen](https://sketchfab.com/bumstrum),
+  from [Sketchfab](https://sketchfab.com/3d-models/first-person-arms-e3c42c05b22944e5839deb8e003f0987),
+  licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
+  Used unmodified; hung on the camera and posed at runtime (two-bone IK on the arms).
 
 ## Sounds
 

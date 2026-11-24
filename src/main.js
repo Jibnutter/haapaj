@@ -7,6 +7,7 @@ import { createPostProcessing } from './post.js';
 import { createTv } from './tv.js';
 import { createJobs } from './jobs.js';
 import { createNpcs } from './npcs.js';
+import { createFpArms } from './fp-arms.js';
 import { createPhone } from './phone.js';
 import { wallet } from './money.js';
 import { createRain } from './rain.js';
@@ -27,6 +28,7 @@ document.body.appendChild(renderer.domElement);
 // Scene + camera
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.05, 2000);
+scene.add(camera); // so things hung on it (the first-person arms) are drawn
 const world = createWorld(scene);
 const player = createPlayer(scene, camera, world);
 const dayNight = createDayNight(scene, world, renderer);
@@ -60,7 +62,8 @@ controls.minDistance = 3;
 controls.maxDistance = 30;
 controls.maxPolarAngle = Math.PI / 2 - 0.05; // don't go below the ground
 // Handle for poking at the game from the browser console while developing
-if (import.meta.env.DEV) window.haapaj = { scene, camera, controls, world, player, dayNight, jobs, phone };
+const fpArms = createFpArms(camera, player.person);
+if (import.meta.env.DEV) window.haapaj = { scene, camera, controls, world, player, dayNight, jobs, phone, fpArms };
 const focus = player.getFocus(new THREE.Vector3());
 controls.target.copy(focus).setY(focus.y + CAMERA_TARGET_HEIGHT);
 camera.position.copy(focus).add(new THREE.Vector3(1, 4, 14)); // (replaced by the start screen camera, then Play)
@@ -289,6 +292,8 @@ renderer.setAnimationLoop(() => {
     if (orbit) controls.update(dt);
     else updateFirstPerson(dt);
   }
+  // First-person arms on foot (not while lying down, or in the garage menu)
+  fpArms.update(dt, onFoot() && !usingOrbit && !garageView && !player.seating.seat?.lie);
   world.garage.update(focus, !!garageView);
   world.smarket.update(focus, !usingOrbit);
   // (after the S-market, which shows the floors above again when you're outside it)
