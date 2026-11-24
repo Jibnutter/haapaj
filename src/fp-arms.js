@@ -37,7 +37,7 @@ const TARGETS = {
   left: { idle: [23, -36, 2], front: [10, -7, 25], eat: [4, -4, 16], drink: [3, 0, 14], puff: [2, -2, 12],
     smoke: [14, -14, 22], throw: [12, -1, 31] },
   // take: to the left hand (taking a cigarette from the pack); light: the lighter at the tip
-  right: { idle: [-23, -36, 2], carry: [-23, -36, 2], take: [3, -8, 24], light: [-4, -8, 15] },
+  right: { idle: [-23, -36, 2], carry: [-23, -36, 2], take: [3, -8, 24], light: [-4, -8, 15], mouth: [-2, -4, 12] },
 };
 
 export function createFpArms(camera, person) {

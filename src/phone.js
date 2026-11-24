@@ -1,15 +1,17 @@
 import { STREETS_X, STREETS_Z, AVENUES, WORLD_SIZE, ROAD_WIDTH } from './config.js';
 import { euro } from './shop.js';
+import { NEEDS } from './needs.js';
 
 // The phone: X takes it out and puts it away. It slides up in the bottom-right corner.
 //   home  – clock, day, app icons, and your money along the bottom
 //   Kartta (maps) – the town from above: streets, buildings, places, you (an arrow) and
 //           your job's target. Zoom between the whole town and around you.
 //   Keikat (jobs) – job offers to take, and the job you're on (jobs.js)
-// Click the apps and buttons, or use keys: 1 / 2 open the apps from home, Esc or
+//   Health – your Health, Hunger, Thirst and Sanity as bars (needs.js)
+// Click the apps and buttons, or use keys: 1 / 2 / 3 open the apps from home, Esc or
 // Backspace goes back, and in Keikat 1–3 take an offer and C cancels the job.
 //
-// deps: { wallet, clock (day/night state), jobs, player(): { x, z, yaw }, colliders }
+// deps: { wallet, clock (day/night state), jobs, needs, player(): { x, z, yaw }, colliders }
 
 const PLACES = [
   { x: -28, z: -10.5, label: 'Home', icon: '🏠' },
@@ -20,9 +22,10 @@ const PLACES = [
   { x: 126, z: 175, label: 'Broker', icon: '🏢' },
   { x: 145, z: 185, label: 'House', icon: '🏡' },
   { x: 104, z: -38, label: 'Tower', icon: '🏙' },
+  { x: -5.5, z: -46, label: 'Drugstore', icon: '💊' },
 ];
 
-export function createPhone({ wallet, clock, jobs, player, colliders }) {
+export function createPhone({ wallet, clock, jobs, needs, player, colliders }) {
   let open = false;
   let app = 'home'; // 'home' | 'map' | 'jobs'
   let zoomed = false;
@@ -74,6 +77,7 @@ export function createPhone({ wallet, clock, jobs, player, colliders }) {
     <div style="display:flex;gap:22px;margin-top:46px">
       ${appIcon('map', '🗺️', 'Maps', 'linear-gradient(145deg,#4cc66a,#1f8a4a)', '1')}
       ${appIcon('jobs', '💼', 'Jobs', 'linear-gradient(145deg,#ffb347,#e0602a)', '2')}
+      ${appIcon('health', '❤️', 'Health', 'linear-gradient(145deg,#ff6b7a,#c2253a)', '3')}
     </div>
     <div style="flex:1"></div>
     <div style="width:86%;margin-bottom:12px;padding:12px 14px;border-radius:18px;background:rgba(255,255,255,0.14);
@@ -110,13 +114,47 @@ export function createPhone({ wallet, clock, jobs, player, colliders }) {
     if (e.target.closest('[data-cancel]')) jobs.cancel();
   });
 
-  body.append(home, mapView, jobsView);
+  // Health: four bars
+  const healthView = document.createElement('div');
+  Object.assign(healthView.style, { position: 'absolute', inset: '0', display: 'flex', flexDirection: 'column', background: 'linear-gradient(#1c1418, #120d10)' });
+  const healthList = document.createElement('div');
+  Object.assign(healthList.style, { flex: '1', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '16px' });
+  healthList.innerHTML = `<div style="font-size:24px;font-weight:700;margin:4px 0 2px">Health</div>
+    ${NEEDS.map((n) => `<div>
+      <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px">
+        <span style="font-weight:600">${n.label}</span><span data-val="${n.key}" style="opacity:.8"></span></div>
+      <div style="height:16px;border-radius:9px;background:rgba(255,255,255,0.1);overflow:hidden">
+        <div data-bar="${n.key}" style="height:100%;width:50%;border-radius:9px;background:${n.color};transition:width .4s ease"></div></div>
+      <div data-say="${n.key}" style="font-size:11px;opacity:.6;margin-top:4px"></div>
+    </div>`).join('')}
+    <div style="font-size:11px;opacity:.5;line-height:1.5;margin-top:auto">Medicine from the drugstore heals you. Food for hunger,
+      drinks for thirst. Beer, cigarettes, snus and coffee keep you sane.</div>`;
+  const healthBar = document.createElement('div');
+  Object.assign(healthBar.style, { display: 'flex', padding: '8px 10px', background: '#10161c', alignItems: 'center' });
+  healthBar.innerHTML = `${button('back', '‹ Home')}<span style="flex:1;font-weight:700;text-align:center">Health</span><span style="width:52px"></span>`;
+  healthBar.querySelector('[data-btn=back]').onclick = () => go('home');
+  healthView.append(healthList, healthBar);
+  const WORDS = {
+    health: ['Dying', 'Hurt', 'Okay', 'Healthy'], hunger: ['Starving', 'Hungry', 'Peckish', 'Full'],
+    thirst: ['Parched', 'Thirsty', 'Fine', 'Hydrated'], sanity: ['Losing it', 'On edge', 'Okay', 'Calm'],
+  };
+  function renderHealth() {
+    for (const n of NEEDS) {
+      const v = needs.values[n.key];
+      healthList.querySelector(`[data-bar="${n.key}"]`).style.width = `${v}%`;
+      healthList.querySelector(`[data-val="${n.key}"]`).textContent = `${Math.round(v)} %`;
+      healthList.querySelector(`[data-say="${n.key}"]`).textContent = WORDS[n.key][v < 15 ? 0 : v < 40 ? 1 : v < 70 ? 2 : 3];
+    }
+  }
+
+  body.append(home, mapView, jobsView, healthView);
 
   function go(to) {
     app = to;
     home.style.display = app === 'home' ? 'flex' : 'none';
     mapView.style.display = app === 'map' ? 'flex' : 'none';
     jobsView.style.display = app === 'jobs' ? 'flex' : 'none';
+    healthView.style.display = app === 'health' ? 'flex' : 'none';
   }
   go('home');
 
@@ -138,6 +176,7 @@ export function createPhone({ wallet, clock, jobs, player, colliders }) {
       else go('home');
     } else if (app === 'home' && e.code === 'Digit1') go('map');
     else if (app === 'home' && e.code === 'Digit2') go('jobs');
+    else if (app === 'home' && e.code === 'Digit3') go('health');
     else if (app === 'jobs' && /^Digit[1-3]$/.test(e.code)) jobs.accept(Number(e.code.slice(5)) - 1);
     else if (app === 'jobs' && e.code === 'KeyC') jobs.cancel();
     else if (app === 'map' && e.code === 'KeyZ') zoomed = !zoomed;
@@ -269,6 +308,8 @@ export function createPhone({ wallet, clock, jobs, player, colliders }) {
       drawMap();
     } else if (app === 'jobs') {
       renderJobs();
+    } else if (app === 'health') {
+      renderHealth();
     }
   }
 

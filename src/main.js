@@ -12,6 +12,8 @@ import { createPhone } from './phone.js';
 import { wallet } from './money.js';
 import { createRain } from './rain.js';
 import { createStartScreen } from './startscreen.js';
+import { createNeeds } from './needs.js';
+import { createDrugstore } from './drugstore.js';
 
 // Renderer
 // alpha: the canvas can be see-through where the TV screen is (tv.js)
@@ -42,8 +44,36 @@ const jobs = createJobs(scene, { person: player.person, clock: dayNight.state, p
 world.jobs = jobs; // F talks to job contacts first (player.js)
 const npcs = createNpcs(scene, { heightAt: world.heightAt });
 world.npcs = npcs; // then to people on the street
+// Health, hunger, thirst and sanity (the phone's Health app). At 0 health you pass out
+// and wake up at home – only on foot (on the moped it waits until you get off)
+const collapseFade = document.createElement('div');
+Object.assign(collapseFade.style, {
+  position: 'fixed', inset: '0', background: '#000', opacity: '0', pointerEvents: 'none', zIndex: '12', transition: 'opacity 1s',
+  display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', font: '22px system-ui, sans-serif',
+});
+document.body.appendChild(collapseFade);
+const needs = createNeeds({
+  clock: dayNight.state,
+  onCollapse: () => {
+    if (player.mode !== 'walking') return false;
+    collapseFade.textContent = 'You collapsed…';
+    collapseFade.style.opacity = '1';
+    setTimeout(() => {
+      player.seating.teleport(SPAWN.person.x, SPAWN.person.z, null, SPAWN.person.yaw);
+      collapseFade.textContent = 'You wake up at home. Look after yourself.';
+      setTimeout(() => { collapseFade.style.opacity = '0'; }, 2200);
+    }, 1200);
+    return true;
+  },
+});
+world.apartment.needs = needs; // eating, drinking, smoking… change them
+// The drugstore across the main street from the pizzeria (medicine for health)
+const drugstore = createDrugstore(scene, { x0: -20, x1: -8, z0: -52, z1: -40, backpack: player.backpack });
+world.colliders.push(...drugstore.colliders);
+world.drugstore = drugstore; // F at its counter (player.js)
+
 const phone = createPhone({
-  wallet, clock: dayNight.state, jobs, colliders: world.colliders,
+  wallet, clock: dayNight.state, jobs, needs, colliders: world.colliders,
   player: () => ({ x: focus.x, z: focus.z, yaw: player.mode === 'riding' ? player.heading : player.person.rotation.y }),
 });
 const tv = createTv(renderer, scene, camera, {
@@ -315,6 +345,8 @@ renderer.setAnimationLoop(() => {
   jobs.update(dt, focus, player.person.getWorldPosition(personPos), player.mode === 'walking');
   npcs.update(dt, focus, personPos, player.mode === 'walking', player.mode === 'riding' ? player.bike : null, camera, player.person);
   world.pizzeria.update(dt, focus, !usingOrbit);
+  drugstore.update(dt, focus, !usingOrbit, player.mode === 'walking');
+  needs.update();
   world.realEstate.update(dt, player.seating, player.mode === 'walking');
   phone.update();
   post.render();

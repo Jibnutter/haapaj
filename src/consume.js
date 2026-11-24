@@ -15,7 +15,9 @@ import * as THREE from 'three';
 // createConsumer(scene, { person, camera, groundAt(position) }) →
 //   { kindOf(id), start(held, onDone(keep)), update(dt), active, status }
 
-const DRINKS = new Set(['energy', 'soda', 'juice', 'milk']);
+const DRINKS = new Set(['energy', 'soda', 'juice', 'milk', 'beer', 'coffee-cup', 'oil']);
+const SNUS = new Set(['snus', 'snus-mint']);
+const TIN = 20; // pouches in a tin of snus
 const SMOKES = new Set(['cigs', 'cigs-blue']);
 const PACK = 20; // cigarettes in a new pack
 const PUFFS = 3;
@@ -28,13 +30,14 @@ export function createConsumer(scene, { person, camera, groundAt }) {
   const litter = []; // on the ground: { obj, ember, t }
   let job = null;
 
-  const kindOf = (id) => (DRINKS.has(id) ? 'drink' : SMOKES.has(id) ? 'smoke' : 'food');
+  const kindOf = (id) => (DRINKS.has(id) ? 'drink' : SMOKES.has(id) ? 'smoke' : SNUS.has(id) ? 'snus' : 'food');
 
   // held: { id, mesh } (mesh in the left hand). onDone(keep): keep the held thing or not
   function start(held, onDone) {
     const kind = kindOf(held.id);
     if (kind === 'food' || job) return false;
     if (kind === 'smoke') held.left ??= PACK;
+    if (kind === 'snus') held.left ??= TIN;
     job = { kind, held, t: 0, onDone, events: new Set(), tilt: 0 };
     return true;
   }
@@ -52,7 +55,7 @@ export function createConsumer(scene, { person, camera, groundAt }) {
   const fwd = new THREE.Vector3();
 
   function update(dt) {
-    if (job) (job.kind === 'drink' ? drink : smokeIt)(dt);
+    if (job) ({ drink, smoke: smokeIt, snus: snusIt })[job.kind](dt);
     // Things in the air: fall, spin, land
     for (let i = flying.length - 1; i >= 0; i--) {
       const f = flying[i];
@@ -95,6 +98,13 @@ export function createConsumer(scene, { person, camera, groundAt }) {
     job.tilt += ((up && t > 0.15 ? 1 : 0) - job.tilt) * Math.min(1, dt * 6);
     mesh.rotation.x = Math.PI / 2 - job.tilt * 1.9; // tipped back toward you
     for (const [i, at] of [0.6, 1.05, 1.5, 1.95].entries()) once(`gulp${i}`, at, () => sfx.gulp(i));
+    if (job.held.id === 'coffee-cup') { // a mug: no crumpling or throwing, it goes in the sink
+      if (t >= 2.6) {
+        mesh.removeFromParent();
+        finish(false);
+      }
+      return;
+    }
     once('crumple', 2.5, () => {
       sfx.crumple();
       job.crumple = 0;
@@ -166,6 +176,21 @@ export function createConsumer(scene, { person, camera, groundAt }) {
     });
   }
 
+  // ---- Snus: the right hand takes a pouch from the tin and tucks it under the lip ----
+  function snusIt(dt) {
+    job.t += dt;
+    const t = job.t;
+    ud.leftHold = 'front';
+    ud.rightPose = t < 0.6 ? 'take' : t < 1.4 ? 'mouth' : null;
+    once('lid', 0.25, () => sfx.lid());
+    once('tuck', 1.0, () => sfx.rustle());
+    once('done', 1.7, () => {
+      job.held.left--;
+      if (job.held.left <= 0) throwIt(job.held.mesh, { rest: 0.034, lie: false, sound: () => sfx.clink() });
+      finish(job.held.left > 0);
+    });
+  }
+
   function finish(keep) {
     const done = job.onDone;
     ud.leftHold = keep ? 'front' : null;
@@ -191,7 +216,8 @@ export function createConsumer(scene, { person, camera, groundAt }) {
     get active() { return !!job; },
     get status() {
       if (!job) return '';
-      if (job.kind === 'drink') return 'Glug glug…';
+      if (job.kind === 'drink') return job.held.id === 'coffee-cup' ? 'Sip sip…' : 'Glug glug…';
+      if (job.kind === 'snus') return 'Snus…';
       const puff = Math.min(PUFFS, Math.max(1, Math.floor((job.t - 1.6) / 2.8) + 1));
       return job.t < 1.3 ? 'Lighting up…' : `Smoking… drag ${puff}/${PUFFS}`;
     },
@@ -219,7 +245,7 @@ function makeCigarette() {
 }
 
 // ---- Smoke: soft grey sprites that drift, grow and fade; and a lighter flame ----
-function createSmoke(scene) {
+export function createSmoke(scene) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
   const ctx = canvas.getContext('2d');
@@ -360,6 +386,11 @@ function createSfx() {
     exhale() {
       const { f, t } = hiss('bandpass', 900, 0.8, [[0.08, 0.3], [0.7, 0.12], [1.3, 0.0001]]);
       f.frequency.linearRampToValueAtTime(450, t + 1.3);
+    },
+    // A snus tin's lid popping open
+    lid() {
+      tone('square', 900, 600, 0.03, 0.05);
+      hiss('highpass', 3000, 0.8, [[0.003, 0.25], [0.03, 0.0001]]);
     },
     flick() {
       hiss('highpass', 2500, 0.8, [[0.005, 0.2], [0.04, 0.0001]]);

@@ -35,6 +35,14 @@ const PRODUCTS = [
   { id: 'cigs-blue', name: 'Cigarettes Blue, 20 pack', price: 9.2, shape: 'pack', colors: ['#1d4e9a', '#ffffff'], label: 'NORTH' },
   { id: 'snus', name: 'Snus, original', price: 6.5, shape: 'snus', colors: ['#2a2a2a', '#d9b44a'], label: 'GENERAL' },
   { id: 'snus-mint', name: 'Snus, mint white', price: 6.9, shape: 'snus', colors: ['#e8f4f2', '#1f8a7a'], label: 'ICE' },
+  { id: 'beer', name: 'Beer 0.5 l', price: 2.49, shape: 'can', colors: ['#d9b23a', '#1a1a1a'], label: 'OLUT' },
+  // Medicine: sold at the drugstore (drugstore.js), not on the S-market's shelves
+  { id: 'burana', name: 'Burana 400 mg', price: 6.9, shape: 'pills', colors: ['#ffffff', '#d6262e'], label: 'BURANA' },
+  { id: 'panadol', name: 'Panadol 500 mg', price: 5.5, shape: 'pills', colors: ['#1d4e9a', '#ffffff'], label: 'PANADOL' },
+  { id: 'vitamins', name: 'Vitamin C', price: 4.9, shape: 'pills', colors: ['#f28c1b', '#ffffff'], label: 'C-VIT' },
+  { id: 'firstaid', name: 'First aid kit', price: 19.9, shape: 'kit', colors: ['#2b8a3e', '#ffffff'], label: '' },
+  // Brewed at home (apartment.js), not sold
+  { id: 'coffee-cup', name: 'Cup of coffee', price: 0, shape: 'mug', colors: ['#f2efe8', '#3a2414'], label: '' },
 ];
 const byId = Object.fromEntries(PRODUCTS.map((p) => [p.id, p]));
 
@@ -44,9 +52,9 @@ const LAYOUT = [
   ['milk', 'juice', 'coffee'],
   ['oil', 'sausage', 'rye'],
   ['banana', 'chips', 'candy'],
-  ['soda', 'juice', 'chips'],
+  ['beer', 'juice', 'chips'],
   ['milk', 'coffee', 'rye'],
-  ['oil', 'energy', 'sausage'],
+  ['oil', 'beer', 'sausage'],
   ['banana', 'chips', 'coffee'],
 ];
 
@@ -64,6 +72,7 @@ export function productMesh(id) {
   return mesh;
 }
 export const productName = (id) => byId[id]?.name ?? id;
+export const productInfo = (id) => byId[id] ?? null; // { id, name, price, … }
 
 // backpack: where paid things go (backpack.js); the basket only takes what will fit in it
 export function createShop(scene, smarket, camera, backpack) {
@@ -217,8 +226,8 @@ export function createShop(scene, smarket, camera, backpack) {
       return;
     }
     checkout = { queue: [...basket], onBelt: [], wait: 0, sum, landing: 0 };
-    const tobacco = basket.some((it) => it.product.shape === 'pack' || it.product.shape === 'snus');
-    say(tobacco ? 'Clerk: Tobacco too? Can I see some ID? …Mm. Okay, fine. On the belt.' : 'Clerk: Hi! Let\'s put your things on the belt.');
+    const tobacco = basket.some((it) => it.product.shape === 'pack' || it.product.shape === 'snus' || it.product.id === 'beer');
+    say(tobacco ? 'Clerk: Can I see some ID? …Mm. Okay, fine. On the belt.' : 'Clerk: Hi! Let\'s put your things on the belt.');
   }
 
   function updateCheckout(dt) {
@@ -589,6 +598,39 @@ function buildLook(product) {
         ctx.fillText(product.label, 64, 66, 96);
       });
       return { geometry: g, material: mat({ map: top, roughness: 0.4 }), width: 0.075 };
+    }
+    case 'pills': { // a small medicine box
+      const g = new THREE.BoxGeometry(0.1, 0.06, 0.03).translate(0, 0.03, 0);
+      const map = labelTex(200, 120, (ctx) => {
+        ctx.fillStyle = main;
+        ctx.fillRect(0, 0, 200, 120);
+        ctx.fillStyle = accent;
+        ctx.fillRect(0, 0, 200, 30);
+        ctx.fillRect(0, 104, 200, 16);
+        ctx.fillStyle = main === '#ffffff' ? accent : '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = 'bold 34px Arial, sans-serif';
+        ctx.fillText(product.label, 100, 66, 186);
+      });
+      return { geometry: g, material: mat({ map, roughness: 0.5 }), width: 0.11 };
+    }
+    case 'kit': { // a green first aid box with a white cross
+      const g = new THREE.BoxGeometry(0.2, 0.14, 0.07).translate(0, 0.07, 0);
+      const map = labelTex(128, 96, (ctx) => {
+        ctx.fillStyle = main;
+        ctx.fillRect(0, 0, 128, 96);
+        ctx.fillStyle = accent;
+        ctx.fillRect(52, 20, 24, 56);
+        ctx.fillRect(36, 36, 56, 24);
+      });
+      return { geometry: g, material: mat({ map, roughness: 0.5 }), width: 0.21 };
+    }
+    case 'mug': { // a white mug of black coffee
+      const body = new THREE.LatheGeometry([[0, 0], [0.04, 0], [0.042, 0.005], [0.045, 0.095], [0.04, 0.095], [0.037, 0.08], [0, 0.08]]
+        .map(([r, y]) => new THREE.Vector2(r, y)), 22);
+      const handle = new THREE.TorusGeometry(0.026, 0.007, 8, 14, Math.PI).rotateZ(-Math.PI / 2).translate(0.045, 0.05, 0);
+      return { geometry: mergeAll([body, handle]), material: mat({ color: main, roughness: 0.25 }), width: 0.1 };
     }
     case 'loaf': { // round flat rye bread
       const g = new THREE.CylinderGeometry(0.1, 0.1, 0.045, 24).translate(0, 0.0225, 0);

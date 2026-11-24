@@ -33,6 +33,7 @@ const RESERVED = [
   [116, 158, 136, 176], // broker office
   [136, 184, 154, 201], // the house for sale
   [104, -52, 132, -24], // the skyscraper
+  [-24, -56, -6, -36], // drugstore
 ];
 
 const WALL_COLORS = {

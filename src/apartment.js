@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { wallMaterial } from './buildings.js';
 import { productMesh, productName } from './shop.js';
 import { createLocker } from './locker.js';
-import { createConsumer } from './consume.js';
+import { createConsumer, createSmoke } from './consume.js';
 
 // The player's apartment: the west part of the square building's ground floor, x0..x1
 // and z0..z1 (outside edges). The front door is on the south side (z1), facing the
@@ -290,6 +290,65 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     group.add(stain);
   }
 
+  // ---- Coffee maker on the kitchen counter, between the sink and the stove ----------------
+  // Hold a bag of coffee here and press F to fill it (12 cups); then F brews a cup (gurgling,
+  // steam, the carafe fills) and a mug appears on the counter: F takes it, G drinks it.
+  const BREW_TIME = 6; // s
+  const mz = counterZ0 + 2.7;
+  const makerFront = { x: kx - 0.95, z: mz };
+  let nearMaker = false;
+  const maker = { cups: loadCoffee(), brewing: 0, ready: false };
+  const makerBody = plain(0x1a1b1d, { roughness: 0.45 });
+  box(0.24, 0.05, 0.26, kx + 0.02, 0.945, mz, makerBody); // base plate
+  box(0.12, 0.36, 0.26, kx + 0.08, 1.1, mz, makerBody); // back column
+  box(0.26, 0.08, 0.26, kx + 0.01, 1.3, mz, makerBody); // top with the water tank
+  const carafe = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.14, 18, 1, true),
+    new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.05, transmission: 1, thickness: 0.01, side: THREE.DoubleSide }));
+  carafe.position.set(kx - 0.03, 1.04, mz);
+  group.add(carafe);
+  const brew = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.07, 1, 18), plain(0x2a160a, { roughness: 0.2 }));
+  brew.position.set(kx - 0.03, 0.975, mz);
+  brew.scale.y = 0.001;
+  group.add(brew);
+  const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.015, 0.03), new THREE.MeshStandardMaterial({ color: 0x330000, emissive: 0xff2010, emissiveIntensity: 0 }));
+  lamp.position.set(kx - 0.13, 0.96, mz + 0.08);
+  group.add(lamp);
+  const mug = productMesh('coffee-cup');
+  mug.position.set(kx - 0.12, 0.94, mz - 0.27);
+  mug.visible = false;
+  group.add(mug);
+  const steam = createSmoke(scene);
+  const steamAt = new THREE.Vector3();
+  function updateMaker(dt) {
+    if (maker.brewing) {
+      maker.brewing += dt;
+      const k = Math.min(1, maker.brewing / BREW_TIME);
+      brew.scale.y = 0.001 + 0.1 * k;
+      brew.position.y = 0.975 + brew.scale.y / 2;
+      lamp.material.emissiveIntensity = 2.5;
+      if (Math.random() < dt * 8) steam.puff(steamAt.set(kx - 0.03, 1.36, mz), 1, 0.3, 0.18);
+      if (k >= 1) {
+        maker.brewing = 0;
+        maker.ready = true;
+        mug.visible = true;
+        brew.scale.y = 0.001;
+        lamp.material.emissiveIntensity = 0;
+        message = 'Coffee\'s ready!';
+        messageTime = 2.5;
+      }
+    }
+    if (maker.ready && Math.random() < dt * 4) steam.puff(steamAt.set(mug.position.x, 1.05, mug.position.z), 1, 0.25, 0.12);
+    steam.update(dt);
+  }
+  function fillMaker() {
+    heldFood.mesh.removeFromParent();
+    heldFood = null;
+    maker.cups += 12;
+    saveCoffee(maker.cups);
+    message = `You filled the coffee maker – ${maker.cups} cups of coffee`;
+    messageTime = 3;
+  }
+
   // ---- Fridge ------------------------------------------------------------------------------
   // Tall, against the east wall at the north end of the kitchen counter, door facing west.
   // Built hollow (sides, back, top, bottom, shelves) so you can see in when it's open.
@@ -417,6 +476,8 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     // Fridge door and its light
     const p = person.position;
     nearFridge = walking && Math.hypot(p.x - fridgeFront.x, p.z - fridgeFront.z) < FRIDGE_REACH;
+    nearMaker = walking && !nearFridge && Math.hypot(p.x - makerFront.x, p.z - makerFront.z) < 1.0;
+    updateMaker(dt);
     nearTv = walking && !nearFridge && Math.hypot(p.x - tvFront.x, p.z - tvFront.z) < 1.3;
     nearSofa = walking && !nearFridge && !nearTv && Math.abs(p.z - sofaFront.z) < 1.3 && p.x > x0 && p.x < sofaFront.x + 0.6;
     nearLocker = walking && locker.near(p);
@@ -472,7 +533,9 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
       }
       if (eating <= 0 && heldFood) {
         heldFood.mesh.removeFromParent();
-        message = `Yum! You ate: ${productName(heldFood.id)}`;
+        const fx = api.needs?.apply(heldFood.id) ?? '';
+        const medicine = /^(burana|panadol|vitamins|firstaid)$/.test(heldFood.id);
+        message = `${medicine ? 'You took' : 'Yum! You ate'}: ${productName(heldFood.id)}${fx ? ` · ${fx}` : ''}`;
         messageTime = 3;
         heldFood = null;
       }
@@ -494,7 +557,14 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
       else if (fridgeTarget) prompt = `F – take ${productName(stock[fridgeTarget.userData.stockIndex])}`;
       else prompt = fridgeOpen ? 'F – close the fridge' : 'F – open the fridge';
     }
-    if (heldFood && !sleep) {
+    if (nearMaker && (!heldFood || heldFood.id === 'coffee')) {
+      prompt = heldFood ? 'F – fill the coffee maker with coffee'
+        : maker.ready ? 'F – take the cup of coffee'
+        : maker.brewing ? 'Brewing coffee…'
+        : maker.cups > 0 ? `F – brew a cup of coffee (${maker.cups} ${maker.cups === 1 ? 'cup' : 'cups'} of coffee left)`
+        : 'Coffee maker – empty. Buy coffee at the S-market and fill it.';
+    }
+    if (heldFood && !sleep && !(nearMaker && heldFood.id === 'coffee')) {
       const name = productName(heldFood.id);
       const kind = consumer?.kindOf(heldFood.id) ?? 'food';
       const verb = kind === 'drink' ? 'drink' : kind === 'smoke' ? `smoke a cigarette (${heldFood.left ?? 20} left)` : 'eat';
@@ -584,11 +654,20 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
   function eat() {
     if (!heldFood || eating > 0 || consumer?.active) return !!heldFood;
     const held = heldFood;
+    if (held.id === 'coffee') { // a bag of ground coffee: brew it first
+      message = 'You can\'t eat coffee grounds – put them in the coffee maker at home (F).';
+      messageTime = 3;
+      return true;
+    }
     const started = consumer?.start(held, (keep) => {
       // (a drink's can and an empty pack are on the ground now, not in your hand)
       const kind = consumer.kindOf(held.id);
-      message = kind === 'drink' ? `Ahh! You drank: ${productName(held.id)}` : keep ? `${held.left} cigarettes left` : 'That was the last one';
-      messageTime = 3;
+      const fx = api.needs?.apply(held.id) ?? '';
+      const what = kind === 'drink' ? `Ahh! You drank: ${productName(held.id)}`
+        : kind === 'snus' ? (keep ? `Snus in · ${held.left} pouches left` : 'Snus in – that was the last pouch')
+        : keep ? `${held.left} cigarettes left` : 'That was the last one';
+      message = fx ? `${what} · ${fx}` : what;
+      messageTime = 3.5;
       if (!keep) heldFood = null;
     });
     if (!started) eating = 1.2;
@@ -612,7 +691,8 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     // Holding food: at the fridge, put it back; anywhere else, eat it (even on the sofa)
     if (heldFood) {
       if (eating > 0 || consumer?.active) return true;
-      if (nearFridge) putBack();
+      if (nearMaker && heldFood.id === 'coffee') fillMaker();
+      else if (nearFridge) putBack();
       else eat();
       return true;
     }
@@ -656,6 +736,24 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
       player.sit(seat);
       return true;
     }
+    if (nearMaker) {
+      if (maker.ready) {
+        maker.ready = false;
+        mug.visible = false;
+        hold({ id: 'coffee-cup' });
+        message = 'A hot cup of coffee. G or F to drink it.';
+        messageTime = 2.5;
+      } else if (!maker.brewing && maker.cups > 0) {
+        maker.brewing = 0.001;
+        maker.cups--;
+        saveCoffee(maker.cups);
+        sounds.gurgle(BREW_TIME);
+      } else if (!maker.brewing) {
+        message = 'The coffee maker is empty – buy coffee at the S-market, hold it here and press F.';
+        messageTime = 3.5;
+      }
+      return true;
+    }
     if (nearTv) {
       tvOn = !tvOn;
       return true;
@@ -684,6 +782,22 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     handSlot,
     tv: { screen, get on() { return tvOn; } },
   }));
+}
+
+function loadCoffee() {
+  try {
+    const n = Number(localStorage.getItem('haapajarvi.coffee'));
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  } catch {
+    return 0;
+  }
+}
+function saveCoffee(n) {
+  try {
+    localStorage.setItem('haapajarvi.coffee', String(n));
+  } catch {
+    // not saved
+  }
 }
 
 function loadFridge() {
@@ -912,6 +1026,41 @@ function createSounds() {
       gain.gain.linearRampToValueAtTime(0, c.currentTime + (b - a)); // no click at the cut
       src.connect(gain).connect(c.destination);
       src.start(0, a, b - a);
+    },
+    // A coffee maker brewing: bubbling and hissing for `len` seconds
+    gurgle(len) {
+      const c = ready();
+      const t0 = c.currentTime;
+      for (let at = 0.2; at < len; at += 0.05 + Math.random() * 0.18) {
+        const o = c.createOscillator();
+        const g = c.createGain();
+        const f = 250 + Math.random() * 500;
+        o.frequency.setValueAtTime(f, t0 + at);
+        o.frequency.exponentialRampToValueAtTime(f * 1.8, t0 + at + 0.04);
+        g.gain.setValueAtTime(0.0001, t0 + at);
+        g.gain.exponentialRampToValueAtTime(0.08 + Math.random() * 0.06, t0 + at + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + 0.05);
+        o.connect(g).connect(c.destination);
+        o.start(t0 + at);
+        o.stop(t0 + at + 0.06);
+      }
+      const len2 = Math.ceil(c.sampleRate * len);
+      const noise = c.createBuffer(1, len2, c.sampleRate);
+      const d = noise.getChannelData(0);
+      for (let i = 0; i < len2; i++) d[i] = Math.random() * 2 - 1;
+      const src = c.createBufferSource();
+      src.buffer = noise;
+      const band = c.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = 3000;
+      band.Q.value = 0.6;
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.05, t0 + 1);
+      g.gain.setValueAtTime(0.05, t0 + len - 0.8);
+      g.gain.linearRampToValueAtTime(0.0001, t0 + len);
+      src.connect(band).connect(g).connect(c.destination);
+      src.start(t0);
     },
     crunch() {
       const c = ready();
