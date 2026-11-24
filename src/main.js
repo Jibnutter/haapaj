@@ -14,6 +14,7 @@ import { createRain } from './rain.js';
 import { createStartScreen } from './startscreen.js';
 import { createNeeds } from './needs.js';
 import { createDrugstore } from './drugstore.js';
+import { createCameraApp } from './camera-app.js';
 
 // Renderer
 // alpha: the canvas can be see-through where the TV screen is (tv.js)
@@ -72,8 +73,11 @@ const drugstore = createDrugstore(scene, { x0: -20, x1: -8, z0: -52, z1: -40, ba
 world.colliders.push(...drugstore.colliders);
 world.drugstore = drugstore; // F at its counter (player.js)
 
+// The phone's camera: zoom and take photos (camera-app.js)
+const cameraApp = createCameraApp({ camera, renderer, controls: () => controls, lockable: () => firstPerson });
+
 const phone = createPhone({
-  wallet, clock: dayNight.state, jobs, needs, colliders: world.colliders,
+  wallet, clock: dayNight.state, jobs, needs, cameraApp, colliders: world.colliders,
   player: () => ({ x: focus.x, z: focus.z, yaw: player.mode === 'riding' ? player.heading : player.person.rotation.y }),
 });
 const tv = createTv(renderer, scene, camera, {
@@ -191,8 +195,9 @@ renderer.domElement.addEventListener('click', () => {
 });
 addEventListener('mousemove', (e) => {
   if (!firstPerson || document.pointerLockElement !== renderer.domElement) return;
-  look.yaw -= e.movementX * MOUSE_SENSITIVITY;
-  look.pitch = THREE.MathUtils.clamp(look.pitch - e.movementY * MOUSE_SENSITIVITY, -1.4, 1.4);
+  const sens = MOUSE_SENSITIVITY / cameraApp.zoom; // slower when the phone camera zooms in
+  look.yaw -= e.movementX * sens;
+  look.pitch = THREE.MathUtils.clamp(look.pitch - e.movementY * sens, -1.4, 1.4);
   look.lastMove = performance.now();
 });
 
@@ -355,6 +360,7 @@ renderer.setAnimationLoop(() => {
   fpArms.update(dt, onFoot() && !usingOrbit && !garageView && !player.seating.seat?.lie,
     pointedAt ? pointedAt.getWorldPosition(reachAt) : null);
   updateDizzy(dt);
+  cameraApp.update(dt);
   world.garage.update(focus, !!garageView);
   world.smarket.update(focus, !usingOrbit);
   // (after the S-market, which shows the floors above again when you're outside it)
@@ -377,5 +383,6 @@ renderer.setAnimationLoop(() => {
   world.realEstate.update(dt, player.seating, player.mode === 'walking');
   phone.update();
   post.render();
+  cameraApp.afterRender(); // (a photo is the frame just drawn)
   tv.render();
 });

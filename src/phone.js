@@ -11,7 +11,8 @@ import { NEEDS } from './needs.js';
 // Click the apps and buttons, or use keys: 1 / 2 / 3 open the apps from home, Esc or
 // Backspace goes back, and in Keikat 1–3 take an offer and C cancels the job.
 //
-// deps: { wallet, clock (day/night state), jobs, needs, player(): { x, z, yaw }, colliders }
+//   Camera – the view becomes a zoomable viewfinder (camera-app.js); Photos – what you took
+// deps: { wallet, clock (day/night state), jobs, needs, cameraApp, player(): { x, z, yaw }, colliders }
 
 const PLACES = [
   { x: -28, z: -10.5, label: 'Home', icon: '🏠' },
@@ -25,7 +26,7 @@ const PLACES = [
   { x: -5.5, z: -46, label: 'Drugstore', icon: '💊' },
 ];
 
-export function createPhone({ wallet, clock, jobs, needs, player, colliders }) {
+export function createPhone({ wallet, clock, jobs, needs, cameraApp, player, colliders }) {
   let open = false;
   let app = 'home'; // 'home' | 'map' | 'jobs'
   let zoomed = false;
@@ -74,10 +75,12 @@ export function createPhone({ wallet, clock, jobs, needs, player, colliders }) {
   home.innerHTML = `
     <div data-big-clock style="font-size:54px;font-weight:200;margin-top:28px;letter-spacing:1px"></div>
     <div data-day style="opacity:.8;margin-top:-2px"></div>
-    <div style="display:flex;gap:22px;margin-top:46px">
+    <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:16px 22px;margin-top:40px;width:92%">
       ${appIcon('map', '🗺️', 'Maps', 'linear-gradient(145deg,#4cc66a,#1f8a4a)', '1')}
       ${appIcon('jobs', '💼', 'Jobs', 'linear-gradient(145deg,#ffb347,#e0602a)', '2')}
       ${appIcon('health', '❤️', 'Health', 'linear-gradient(145deg,#ff6b7a,#c2253a)', '3')}
+      ${appIcon('camera', '📷', 'Camera', 'linear-gradient(145deg,#8e9aa8,#3d4752)', '4')}
+      ${appIcon('photos', '🖼️', 'Photos', 'linear-gradient(145deg,#ffd36b,#f08a24)', '5')}
     </div>
     <div style="flex:1"></div>
     <div style="width:86%;margin-bottom:12px;padding:12px 14px;border-radius:18px;background:rgba(255,255,255,0.14);
@@ -149,7 +152,48 @@ export function createPhone({ wallet, clock, jobs, needs, player, colliders }) {
     }
   }
 
-  body.append(home, mapView, jobsView, healthView);
+  // Photos: a grid of what you took with the camera; tap one to see it big (and save it)
+  const photosView = document.createElement('div');
+  Object.assign(photosView.style, { position: 'absolute', inset: '0', display: 'flex', flexDirection: 'column', background: '#0b0b0d' });
+  const photosList = document.createElement('div');
+  Object.assign(photosList.style, { flex: '1', overflowY: 'auto', padding: '8px', display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '4px', alignContent: 'start' });
+  const photoBig = document.createElement('div');
+  Object.assign(photoBig.style, { position: 'absolute', inset: '0', background: '#000', display: 'none', flexDirection: 'column' });
+  const photosBar = document.createElement('div');
+  Object.assign(photosBar.style, { display: 'flex', padding: '8px 10px', background: '#10161c', alignItems: 'center' });
+  photosBar.innerHTML = `${button('back', '‹ Home')}<span style="flex:1;font-weight:700;text-align:center">Photos</span><span style="width:52px"></span>`;
+  photosBar.querySelector('[data-btn=back]').onclick = () => go('home');
+  photosView.append(photosList, photosBar, photoBig);
+  let photosShown = -1;
+  function renderPhotos() {
+    const list = cameraApp.photos;
+    if (list.length === photosShown) return;
+    photosShown = list.length;
+    photosList.innerHTML = list.length
+      ? list.map((p, i) => `<div data-photo="${i}" style="aspect-ratio:1;background:url(${p.url}) center/cover;border-radius:3px;cursor:pointer"></div>`).join('')
+      : '<div style="grid-column:1/4;opacity:.6;text-align:center;margin-top:40px;font-size:13px">No photos yet.<br>Take some with the Camera app.</div>';
+  }
+  photosList.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-photo]');
+    if (!el) return;
+    const i = Number(el.dataset.photo);
+    const p = cameraApp.photos[i];
+    photoBig.innerHTML = `<div style="flex:1;display:flex;align-items:center;justify-content:center"><img src="${p.url}" style="width:100%"></div>
+      <div style="text-align:center;font-size:12px;opacity:.7;padding:4px">${new Date(p.time).toLocaleString()} · ${p.zoom}×</div>
+      <div style="display:flex;gap:8px;padding:8px 10px;background:#10161c">${button('close', '‹ Back')}<span style="flex:1"></span>
+        <a href="${p.url}" download="kaarenlathi-${p.time}.jpg" style="${btnStyle('#2a2f38')};color:#fff;text-decoration:none">Save</a>
+        <span data-btn="del" style="${btnStyle('#5a1f24')}">Delete</span></div>`;
+    photoBig.style.display = 'flex';
+    photoBig.querySelector('[data-btn=close]').onclick = () => { photoBig.style.display = 'none'; };
+    photoBig.querySelector('[data-btn=del]').onclick = () => {
+      cameraApp.photos.splice(i, 1);
+      try { localStorage.setItem('haapajarvi.photos', JSON.stringify(cameraApp.photos)); } catch { /* not saved */ }
+      photoBig.style.display = 'none';
+      photosShown = -1;
+    };
+  });
+
+  body.append(home, mapView, jobsView, healthView, photosView);
 
   function go(to) {
     app = to;
@@ -157,7 +201,17 @@ export function createPhone({ wallet, clock, jobs, needs, player, colliders }) {
     mapView.style.display = app === 'map' ? 'flex' : 'none';
     jobsView.style.display = app === 'jobs' ? 'flex' : 'none';
     healthView.style.display = app === 'health' ? 'flex' : 'none';
+    photosView.style.display = app === 'photos' ? 'flex' : 'none';
+    if (app === 'photos') photoBig.style.display = 'none';
+    if (app === 'camera') { // the phone goes up in front of you: the view is the viewfinder
+      app = 'home';
+      home.style.display = 'flex';
+      if (open) toggle();
+      cameraApp.open();
+    }
   }
+  // Putting the camera away brings the phone back, on the home screen
+  cameraApp.onClose = () => { if (!open) toggle(); };
   go('home');
 
   function toggle() {
@@ -179,6 +233,8 @@ export function createPhone({ wallet, clock, jobs, needs, player, colliders }) {
     } else if (app === 'home' && e.code === 'Digit1') go('map');
     else if (app === 'home' && e.code === 'Digit2') go('jobs');
     else if (app === 'home' && e.code === 'Digit3') go('health');
+    else if (app === 'home' && e.code === 'Digit4') go('camera');
+    else if (app === 'home' && e.code === 'Digit5') go('photos');
     else if (app === 'jobs' && /^Digit[1-3]$/.test(e.code)) jobs.accept(Number(e.code.slice(5)) - 1);
     else if (app === 'jobs' && e.code === 'KeyC') jobs.cancel();
     else if (app === 'map' && e.code === 'KeyZ') zoomed = !zoomed;
@@ -312,6 +368,8 @@ export function createPhone({ wallet, clock, jobs, needs, player, colliders }) {
       renderJobs();
     } else if (app === 'health') {
       renderHealth();
+    } else if (app === 'photos') {
+      renderPhotos();
     }
   }
 
