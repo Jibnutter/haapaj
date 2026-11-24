@@ -378,6 +378,7 @@ export function createPlayer(scene, camera, world) {
     person,
     seating, // position, floorY, teleport() (for the elevator)
     get sitting() { return mode === 'sitting'; },
+    shop,
     shopBag: shop.bag, // product ids bought and carried (the apartment's fridge takes them)
   };
 }

@@ -207,7 +207,7 @@ export function createPerson({
   function holdPose(arm, k) {
     const hold = arm.side > 0 ? person.userData.leftHold : null;
     if (!hold) return false;
-    const eat = hold === 'eat';
+    const eat = hold === 'eat' || hold === 'drink' || hold === 'puff';
     toX(arm.shoulder, eat ? -0.75 : -0.35, k);
     arm.shoulder.rotation.z += ((eat ? -0.25 : 0.05) - arm.shoulder.rotation.z) * k; // hand in to the mouth
     toX(arm.elbow, eat ? -2.25 : -1.25, k);

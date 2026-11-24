@@ -7,24 +7,37 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 //
 // The arms bob and sway as you walk and lag a little behind the mouse. Each arm is posed
 // with two-bone IK (shoulder → elbow → wrist) toward a target in the model's space:
-//   idle     both hands out in front, low
+//   idle     both arms hang at your sides (out of view)
+//   reaching the right hand reaches out toward what the shelf/fridge cursor is on
 //   holding  food (person.userData.leftHold 'front'): the left hand lifts it into view;
-//            'eat': to the mouth. The food itself moves from the player model's hand into
-//            this left hand while it's shown.
+//            'eat' / 'drink' / 'puff': to the mouth; 'smoke': a cigarette held low;
+//            'throw': arm out to toss it (consume.js). The held thing moves from the
+//            player model's hand into this left hand while it's shown.
+//   person.userData.rightPose 'take' / 'light': the right hand takes a cigarette from the
+//            pack and lights it.
 //   carrying a basket (person.userData.carry): the right arm hangs down out of view.
 //
-// createFpArms(camera, person) → { update(dt, visible) }
+// createFpArms(camera, person) → { update(dt, visible, reach) }
 
 const SCALE = 0.0125; // model units → m
 const OFFSET = new THREE.Vector3(0, -0.11, 0); // below the eye
 // From the palm to where the held food's hand-frame origin goes (model units)
+// The right hand stops a little short of (in front of, below) what it reaches for
+const REACH_OFFSET = new THREE.Vector3(-2, -3, 0);
+const REACH = 0.5; // m from the eye
+// Held things sit higher in the fist in some poses (model units): the can up at the lips
+const HOLD_LIFT = { drink: [-2, 9, 0], puff: [-3, 10, 0], smoke: [-1, 9, 0], throw: [0, 6, 0] };
 const PALM = new THREE.Vector3(-5, (-0.03 - 0.05) / SCALE, -0.12 / SCALE);
 
 // Wrist targets in model space (+z forward, +x the left hand's side, y up; the eye is at
 // y ≈ 9 with OFFSET)
 const TARGETS = {
-  left: { idle: [20, -6, 23], front: [10, -7, 25], eat: [4, -9, 17] },
-  right: { idle: [-19.5, -6, 23], carry: [-21, -30, 4] },
+  // idle: hanging at your side (out of view); front: holding something up; eat/drink/puff:
+  // to the mouth; smoke: cigarette held low between drags; throw: arm out to toss it
+  left: { idle: [23, -36, 2], front: [10, -7, 25], eat: [4, -4, 16], drink: [3, 0, 14], puff: [2, -2, 12],
+    smoke: [14, -14, 22], throw: [12, -1, 31] },
+  // take: to the left hand (taking a cigarette from the pack); light: the lighter at the tip
+  right: { idle: [-23, -36, 2], carry: [-23, -36, 2], take: [3, -8, 24], light: [-4, -8, 15] },
 };
 
 export function createFpArms(camera, person) {
@@ -132,8 +145,11 @@ export function createFpArms(camera, person) {
   let lastYaw = 0, lastPitch = 0;
   const sway = new THREE.Vector2();
   const goal = new THREE.Vector3();
+  const eye = new THREE.Vector3();
+  const lift = new THREE.Vector3();
 
-  function update(dt, visible) {
+  // reach: a world position the right hand reaches out toward (what the cursor is on), or null
+  function update(dt, visible, reach = null) {
     const show = visible && !!arms;
     if (show !== root.visible) {
       root.visible = show;
@@ -172,14 +188,25 @@ export function createFpArms(camera, person) {
     // Pose
     const hold = person.userData.leftHold;
     const k = Math.min(1, dt * 7);
-    arms.left.target.lerp(goal.set(...TARGETS.left[hold === 'eat' ? 'eat' : hold ? 'front' : 'idle']), k);
-    arms.right.target.lerp(goal.set(...TARGETS.right[person.userData.carry ? 'carry' : 'idle']), k);
+    arms.left.target.lerp(goal.set(...(TARGETS.left[hold] ?? TARGETS.left[hold ? 'front' : 'idle'])), k);
+    const rightPose = person.userData.rightPose;
+    if (rightPose) goal.set(...TARGETS.right[rightPose]);
+    else if (reach) {
+      // Along your line of sight toward it, at arm's length, so you see the hand go for it
+      camera.getWorldPosition(eye);
+      goal.copy(reach).sub(eye);
+      goal.multiplyScalar(Math.min(REACH, goal.length() - 0.05) / goal.length()).add(eye);
+      model.worldToLocal(goal).add(REACH_OFFSET);
+    }
+    else goal.set(...TARGETS.right[person.userData.carry ? 'carry' : 'idle']);
+    arms.right.target.lerp(goal, reach && !rightPose ? Math.min(1, dt * 9) : k);
     solve(arms.left);
     solve(arms.right);
     // The food sits in the left palm: a bit past the wrist along the forearm, and up
     model.worldToLocal(arms.left.wrist.getWorldPosition(T));
     model.worldToLocal(knuckle.getWorldPosition(E));
-    anchor.position.copy(T).lerp(E, 0.6).add(PALM);
+    lift.lerp(goal.set(...(HOLD_LIFT[hold] ?? [0, 0, 0])), k);
+    anchor.position.copy(T).lerp(E, 0.6).add(PALM).add(lift);
   }
 
   return { update, root, get arms() { return arms; } };

@@ -421,7 +421,7 @@ export function createShop(scene, smarket, camera) {
     return false;
   }
 
-  return { update, interact, colliders: [clerkCollider], wallet, bag };
+  return { update, interact, colliders: [clerkCollider], wallet, bag, get target() { return target?.mesh ?? null; } };
 }
 
 // A plastic shopping basket: blue walls with a grid of holes, a black rim and a handle

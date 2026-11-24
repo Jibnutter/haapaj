@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { wallMaterial } from './buildings.js';
 import { productMesh, productName } from './shop.js';
 import { createLocker } from './locker.js';
+import { createConsumer } from './consume.js';
 
 // The player's apartment: the west part of the square building's ground floor, x0..x1
 // and z0..z1 (outside edges). The front door is on the south side (z1), facing the
@@ -372,6 +373,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
   let fridgeTarget = null; // the product you point at in the open fridge
   let heldFood = null; // { id, mesh } in your left hand
   let eating = 0; // s left of eating
+  let consumer = null; // drinking and smoking (consume.js), made once there's a camera
   const mouse = new THREE.Vector2();
   let mouseSeen = false;
   addEventListener('pointermove', (e) => {
@@ -448,8 +450,16 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
       if (fridgeTarget) fridgeTarget.material.emissive.setHex(0x3a3a20);
     }
 
+    // Drinks and cigarettes (consume.js) pose the arms themselves while in use
+    if (!consumer && api.camera) {
+      consumer = createConsumer(scene, {
+        person, camera: api.camera,
+        groundAt: (q) => (isInside(q) ? 0.05 : person.position.y), // the apartment's floor boards, or where you stand
+      });
+    }
+    consumer?.update(dt);
     // Food in your left hand; eating it bite by bite
-    person.userData.leftHold = eating > 0 ? 'eat' : heldFood ? 'front' : null;
+    if (!consumer?.active) person.userData.leftHold = eating > 0 ? 'eat' : heldFood ? 'front' : null;
     if (eating > 0) {
       const before = eating;
       eating -= dt;
@@ -486,9 +496,12 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     }
     if (heldFood && !sleep) {
       const name = productName(heldFood.id);
-      if (eating > 0) prompt = 'Nom nom…';
-      else if (nearFridge) prompt = `F – put ${name} back · G – eat`;
-      else prompt = `F – eat ${name}`;
+      const kind = consumer?.kindOf(heldFood.id) ?? 'food';
+      const verb = kind === 'drink' ? 'drink' : kind === 'smoke' ? `smoke a cigarette (${heldFood.left ?? 20} left)` : 'eat';
+      if (consumer?.active) prompt = consumer.status;
+      else if (eating > 0) prompt = 'Nom nom…';
+      else if (nearFridge) prompt = `F – put ${name} back · G – ${verb}`;
+      else prompt = `F – ${verb}${kind === 'smoke' ? '' : ` ${name}`}`;
     }
     ui.render({
       prompt,
@@ -543,8 +556,17 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
   }
 
   function eat() {
-    if (heldFood && eating <= 0) eating = 1.2;
-    return !!heldFood;
+    if (!heldFood || eating > 0 || consumer?.active) return !!heldFood;
+    const held = heldFood;
+    const started = consumer?.start(held, (keep) => {
+      // (a drink's can and an empty pack are on the ground now, not in your hand)
+      const kind = consumer.kindOf(held.id);
+      message = kind === 'drink' ? `Ahh! You drank: ${productName(held.id)}` : keep ? `${held.left} cigarettes left` : 'That was the last one';
+      messageTime = 3;
+      if (!keep) heldFood = null;
+    });
+    if (!started) eating = 1.2;
+    return true;
   }
   // The food in your hand goes back in the fridge (the door opens if it was shut)
   function putBack() {
@@ -563,7 +585,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     if (sleep) return true;
     // Holding food: at the fridge, put it back; anywhere else, eat it (even on the sofa)
     if (heldFood) {
-      if (eating > 0) return true;
+      if (eating > 0 || consumer?.active) return true;
       if (nearFridge) putBack();
       else eat();
       return true;
@@ -632,10 +654,14 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     return true;
   }
 
-  return Object.assign(api, {
+  // (getters kept as getters: Object.assign would copy their values once)
+  return Object.defineProperties(api, Object.getOwnPropertyDescriptors({
     colliders, update, interact, eat, isInside, group, get stock() { return stock; },
+    get fridgeTarget() { return fridgeTarget; },
+    get consumer() { return consumer; },
+    get heldFood() { return heldFood; },
     tv: { screen, get on() { return tvOn; } },
-  });
+  }));
 }
 
 function loadFridge() {

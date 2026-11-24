@@ -63,6 +63,7 @@ controls.maxDistance = 30;
 controls.maxPolarAngle = Math.PI / 2 - 0.05; // don't go below the ground
 // Handle for poking at the game from the browser console while developing
 const fpArms = createFpArms(camera, player.person);
+const reachAt = new THREE.Vector3();
 if (import.meta.env.DEV) window.haapaj = { scene, camera, controls, world, player, dayNight, jobs, phone, fpArms };
 const focus = player.getFocus(new THREE.Vector3());
 controls.target.copy(focus).setY(focus.y + CAMERA_TARGET_HEIGHT);
@@ -293,7 +294,9 @@ renderer.setAnimationLoop(() => {
     else updateFirstPerson(dt);
   }
   // First-person arms on foot (not while lying down, or in the garage menu)
-  fpArms.update(dt, onFoot() && !usingOrbit && !garageView && !player.seating.seat?.lie);
+  const pointedAt = player.shop.target ?? world.apartment.fridgeTarget; // the right hand reaches for it
+  fpArms.update(dt, onFoot() && !usingOrbit && !garageView && !player.seating.seat?.lie,
+    pointedAt ? pointedAt.getWorldPosition(reachAt) : null);
   world.garage.update(focus, !!garageView);
   world.smarket.update(focus, !usingOrbit);
   // (after the S-market, which shows the floors above again when you're outside it)

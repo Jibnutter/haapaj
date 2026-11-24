@@ -22,6 +22,18 @@ export function createPostProcessing(renderer, scene, camera) {
   ao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.5, thickness: 2, scale: 1.2, samples: 12 });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
   ao.blendIntensity = 0.9;
+  // Sprites (smoke) aren't solid: leave them out of the AO's depth and normals, like the
+  // pass already does with lines and points (rain), or they cast dark halos
+  const hideLinesAndPoints = ao._overrideVisibility.bind(ao);
+  ao._overrideVisibility = () => {
+    hideLinesAndPoints();
+    scene.traverse((o) => {
+      if (o.isSprite && o.visible) {
+        o.visible = false;
+        ao._visibilityCache.push(o);
+      }
+    });
+  };
   composer.addPass(ao);
 
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.25, 0.5, 0.92);
