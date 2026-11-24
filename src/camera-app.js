@@ -2,7 +2,8 @@
 // a rule-of-thirds grid and the zoom). Scroll (or + / −) zooms from 1× to 10×, and the
 // mouse turns slower the more you zoom. Space takes a photo (flash and a shutter click);
 // photos are kept (localStorage, the last 24, made smaller) for the phone's Photos app.
-// Esc or X puts the camera away (back to the phone's home screen).
+// Esc or X puts the camera away (back to the phone's home screen). While filming you can't
+// reach for, take or use things (F and G do nothing).
 //
 // createCameraApp({ camera, renderer, controls() → the orbit controls, lockable() → bool (first person: capture the mouse) })
 //   → { open(), close(), update(dt), afterRender(), active, zoom, photos, onClose }
@@ -82,6 +83,7 @@ export function createCameraApp({ camera, renderer, controls, lockable = () => f
     else if (c === 'Equal' || c === 'NumpadAdd') targetZoom = Math.min(MAX_ZOOM, targetZoom * 1.25);
     else if (c === 'Minus' || c === 'NumpadSubtract') targetZoom = Math.max(1, targetZoom / 1.25);
     else if (c === 'Space') { if (!e.repeat) shoot = true; }
+    else if (c === 'KeyF' || c === 'KeyG') { /* both hands are on the phone: no taking, eating or using things */ }
     else return;
     e.preventDefault();
     e.stopImmediatePropagation();

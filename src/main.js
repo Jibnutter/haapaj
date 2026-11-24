@@ -356,7 +356,8 @@ renderer.setAnimationLoop(() => {
     else updateFirstPerson(dt);
   }
   // First-person arms on foot (not while lying down, or in the garage menu)
-  const pointedAt = player.shop.target ?? world.apartment.fridgeTarget; // the right hand reaches for it
+  // The right hand reaches for what the cursor is on (not while holding up the phone's camera)
+  const pointedAt = cameraApp.active ? null : player.shop.target ?? world.apartment.fridgeTarget;
   fpArms.update(dt, onFoot() && !usingOrbit && !garageView && !player.seating.seat?.lie,
     pointedAt ? pointedAt.getWorldPosition(reachAt) : null);
   updateDizzy(dt);
