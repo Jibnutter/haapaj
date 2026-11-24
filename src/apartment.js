@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { wallMaterial } from './buildings.js';
-import { productMesh, productName } from './shop.js';
+import { productMesh, productName, productInfo } from './shop.js';
 import { createLocker } from './locker.js';
 import { createConsumer, createSmoke } from './consume.js';
 
@@ -411,8 +411,8 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
       const slot = i % slotsPerShelf;
       // Shrink anything too tall for the shelf, and face the labels out of the door
       const room = (shelfYs[shelf + 1] ?? 1.58) - shelfYs[shelf] - 0.03;
-      mesh.geometry.computeBoundingBox();
-      const tall = mesh.geometry.boundingBox.max.y;
+      if (mesh.geometry && !mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      const tall = mesh.geometry ? mesh.geometry.boundingBox.max.y : productInfo(id)?.height ?? 0.2; // (model products: their height)
       if (tall > room) mesh.scale.setScalar(room / tall);
       mesh.position.set(-0.05, shelfYs[shelf] + 0.005, -fw / 2 + 0.09 + slot * ((fw - 0.18) / (slotsPerShelf - 1)));
       mesh.rotation.y = -Math.PI / 2;

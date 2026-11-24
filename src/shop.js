@@ -426,9 +426,11 @@ export function createShop(scene, smarket, camera, backpack) {
 
     // The cursor on the product you're pointing at
     if (target) {
-      target.mesh.geometry.computeBoundingBox();
-      const box = target.mesh.geometry.boundingBox;
-      screenPos.set(0, (box.min.y + box.max.y) / 2, 0).add(target.mesh.position).project(camera);
+      // Halfway up the product (a model product, like the beer bottle, has no geometry of its own)
+      const geo = target.mesh.geometry;
+      if (geo && !geo.boundingBox) geo.computeBoundingBox();
+      const midY = geo ? (geo.boundingBox.min.y + geo.boundingBox.max.y) / 2 : (target.product.height ?? 0.2) / 2;
+      screenPos.set(0, midY, 0).add(target.mesh.position).project(camera);
       const onScreen = screenPos.z < 1 && Math.abs(screenPos.x) < 1 && Math.abs(screenPos.y) < 1;
       ui.cursor(onScreen ? { x: (screenPos.x + 1) / 2 * innerWidth, y: (1 - screenPos.y) / 2 * innerHeight } : null,
         `${target.product.name} · ${euro(target.product.price)}`);
