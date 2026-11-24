@@ -34,7 +34,8 @@ const PRODUCTS = [
   // Tobacco: in the cabinet by the checkout (the clerk asks for ID)
   { id: 'cigs', name: 'Cigarettes, 20 pack', price: 9.2, shape: 'pack', colors: ['#c8102e', '#ffffff'], label: 'NORTH',
     logo: '/textures/marlboro.svg', photo: '/textures/anton.jpg' }, // a printed brand logo and warning photo
-  { id: 'cigs-blue', name: 'Cigarettes Blue, 20 pack', price: 9.2, shape: 'pack', colors: ['#1d4e9a', '#ffffff'], label: 'NORTH' },
+  { id: 'cigs-blue', name: 'Cigarettes Blue, 20 pack', price: 9.2, shape: 'pack', colors: ['#1d4e9a', '#ffffff'], label: 'NORTH',
+    logo: '/textures/marlboro.svg', photo: '/textures/low-cortisol.jpg' },
   { id: 'snus', name: 'Snus, original', price: 6.5, shape: 'snus', colors: ['#2a2a2a', '#d9b44a'], label: 'GENERAL' },
   { id: 'snus-mint', name: 'Snus, mint white', price: 6.9, shape: 'snus', colors: ['#e8f4f2', '#1f8a7a'], label: 'ICE' },
   { id: 'beer', name: 'Beer 0.33 l', price: 2.49, shape: 'model', model: '/models/beer-bottle.glb', height: 0.24, width: 0.08, colors: ['#5a2a08', '#d9b23a'] },
@@ -744,7 +745,17 @@ function printedPack(product) {
     }
     ctx.fillStyle = '#111';
     ctx.fillRect(6, 172, 244, 222);
-    if (pics.photo) ctx.drawImage(pics.photo, 10, 176, 236, 171);
+    if (pics.photo) { // fitted whole into the box (on white if it's a different shape)
+      const p = pics.photo;
+      const k = Math.min(236 / p.width, 171 / p.height);
+      const w = p.width * k;
+      const h = p.height * k;
+      if (w < 235 || h < 170) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(10, 176, 236, 171);
+      }
+      ctx.drawImage(p, 10 + (236 - w) / 2, 176 + (171 - h) / 2, w, h);
+    }
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

@@ -40,3 +40,5 @@
   [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Marlboro_Logo.svg). A trademark of Philip Morris.
 - **Cigarette pack warning photo** (`public/textures/anton.jpg`): a frame from the TikTok video
   [@songrages/7302972303917190442](https://www.tiktok.com/@songrages/video/7302972303917190442) ("Do you speak English?").
+- **Blue pack warning photo** (`public/textures/low-cortisol.jpg`): the "Low Cortisol" cover art from
+  [Spotify](https://open.spotify.com/track/3AcCrON28u5laGrCAbPM6H).
