@@ -30,6 +30,11 @@ const PRODUCTS = [
   { id: 'sausage', name: 'Ring sausage', price: 3.29, shape: 'sausage', colors: ['#8d3b2c', '#e9c9a0'], label: '' },
   { id: 'banana', name: 'Bananas', price: 1.59, shape: 'banana', colors: ['#f2d23c', '#6b5a22'], label: '' },
   { id: 'oil', name: '2-stroke oil 1 l', price: 9.9, shape: 'jug', colors: ['#2b8a3e', '#f2f2f2'], label: '2T' },
+  // Tobacco: in the cabinet by the checkout (the clerk asks for ID)
+  { id: 'cigs', name: 'Cigarettes, 20 pack', price: 9.2, shape: 'pack', colors: ['#c8102e', '#ffffff'], label: 'NORTH' },
+  { id: 'cigs-blue', name: 'Cigarettes Blue, 20 pack', price: 9.2, shape: 'pack', colors: ['#1d4e9a', '#ffffff'], label: 'NORTH' },
+  { id: 'snus', name: 'Snus, original', price: 6.5, shape: 'snus', colors: ['#2a2a2a', '#d9b44a'], label: 'GENERAL' },
+  { id: 'snus-mint', name: 'Snus, mint white', price: 6.9, shape: 'snus', colors: ['#e8f4f2', '#1f8a7a'], label: 'ICE' },
 ];
 const byId = Object.fromEntries(PRODUCTS.map((p) => [p.id, p]));
 
@@ -86,6 +91,22 @@ export function createShop(scene, smarket, camera) {
         items.push({ mesh, product, home: mesh.position.clone(), homeRot: mesh.rotation.clone(), onShelf: true });
       }
     });
+  });
+
+  // The tobacco cabinet by the checkout: a kind per ledge, packs facing the shop (-x)
+  const tob = smarket.tobacco;
+  [['snus', 'snus-mint'], ['cigs'], ['cigs-blue']].forEach((kinds, level) => {
+    let k = 0;
+    const y = tob.levels[level];
+    for (let z = tob.z0; z <= tob.z1 + 1e-6;) {
+      const product = byId[kinds[k++ % kinds.length]];
+      const mesh = productMesh(product.id);
+      mesh.position.set(tob.x, y, z);
+      mesh.rotation.y = -Math.PI / 2;
+      scene.add(mesh);
+      items.push({ mesh, product, home: mesh.position.clone(), homeRot: mesh.rotation.clone(), onShelf: true });
+      z += mesh.userData.width + 0.035;
+    }
   });
 
   // The clerk behind the checkout, in a navy work shirt
@@ -196,7 +217,8 @@ export function createShop(scene, smarket, camera) {
       return;
     }
     checkout = { queue: [...basket], onBelt: [], wait: 0, sum, landing: 0 };
-    say('Clerk: Hi! Let\'s put your things on the belt.');
+    const tobacco = basket.some((it) => it.product.shape === 'pack' || it.product.shape === 'snus');
+    say(tobacco ? 'Clerk: Tobacco too? Can I see some ID? …Mm. Okay, fine. On the belt.' : 'Clerk: Hi! Let\'s put your things on the belt.');
   }
 
   function updateCheckout(dt) {
@@ -523,6 +545,45 @@ function buildLook(product) {
       g.computeVertexNormals();
       g.translate(0, 0.11, 0);
       return { geometry: g, material: mat({ map: printed(160, 220), roughness: 0.3, metalness: 0.2 }), width: 0.17 };
+    }
+    case 'pack': { // a cigarette pack: a white box with a colored top and a warning on the front
+      const g = new THREE.BoxGeometry(0.055, 0.088, 0.024).translate(0, 0.044, 0);
+      const map = labelTex(128, 200, (ctx) => {
+        ctx.fillStyle = accent;
+        ctx.fillRect(0, 0, 128, 200);
+        ctx.fillStyle = main;
+        ctx.fillRect(0, 0, 128, 70);
+        ctx.fillStyle = accent;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = 'bold 26px Arial, sans-serif';
+        ctx.fillText(product.label, 64, 38, 118);
+        ctx.fillStyle = '#111';
+        ctx.fillRect(6, 92, 116, 100);
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 17px Arial, sans-serif';
+        ctx.fillText('TUPAKOINTI', 64, 125, 110);
+        ctx.fillText('TAPPAA', 64, 150, 110);
+      });
+      return { geometry: g, material: mat({ map, roughness: 0.45 }), width: 0.06 };
+    }
+    case 'snus': { // a round snus tin, lying flat
+      const g = new THREE.CylinderGeometry(0.034, 0.034, 0.024, 24).translate(0, 0.012, 0);
+      const top = labelTex(128, 128, (ctx) => {
+        ctx.fillStyle = main;
+        ctx.fillRect(0, 0, 128, 128);
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(64, 64, 52, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = accent;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = 'bold 22px Arial, sans-serif';
+        ctx.fillText(product.label, 64, 66, 96);
+      });
+      return { geometry: g, material: mat({ map: top, roughness: 0.4 }), width: 0.075 };
     }
     case 'loaf': { // round flat rye bread
       const g = new THREE.CylinderGeometry(0.1, 0.1, 0.045, 24).translate(0, 0.0225, 0);

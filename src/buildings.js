@@ -488,6 +488,32 @@ export function createSMarket(scene, { x0, x1, z0, z1, height = 3.5, wall = '#d9
   box(0.3, 0.004, 0.012, cx, 0.948, cz + 0.5, new THREE.MeshBasicMaterial({ color: 0xff2a1a }));
   box(0.35, 0.3, 0.3, cx + 0.25, 1.1, cz + 0.85, plain(0x2a2a2a)); // till
   box(0.08, 0.14, 0.06, cx - 0.3, 1.0, cz + 0.4, plain(0x3a3a3a)); // card reader
+  // Tobacco cabinet at the start of the checkout, facing the shop (-x): a dark case with a
+  // TUPAKKA sign and three glass-fronted ledges (shop.js stocks them)
+  const tx = cx + 0.12;
+  const tz = cz - 1.75;
+  const caseMat = plain(0x1f2226, { roughness: 0.5 });
+  box(0.36, 1.7, 0.9, tx, 0.85, tz, caseMat, true);
+  const tobaccoLevels = [0.72, 1.02, 1.32];
+  for (const y of tobaccoLevels) box(0.2, 0.025, 0.82, tx - 0.2, y, tz, plain(0xc8ccd0, { metalness: 0.5, roughness: 0.3 }));
+  box(0.012, 0.95, 0.84, tx - 0.31, 1.08, tz, new THREE.MeshStandardMaterial({ color: 0xd8eef5, transparent: true, opacity: 0.18, roughness: 0.05 }));
+  const tobSign = document.createElement('canvas');
+  tobSign.width = 256;
+  tobSign.height = 64;
+  const tctx = tobSign.getContext('2d');
+  tctx.fillStyle = '#111';
+  tctx.fillRect(0, 0, 256, 64);
+  tctx.fillStyle = '#f2c230';
+  tctx.font = 'bold 38px Arial, sans-serif';
+  tctx.textAlign = 'center';
+  tctx.textBaseline = 'middle';
+  tctx.fillText('TUPAKKA', 128, 34);
+  const tobSignMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.21), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(tobSign) }));
+  tobSignMesh.position.set(tx - 0.185, 1.6, tz);
+  tobSignMesh.rotation.y = -Math.PI / 2;
+  group.add(tobSignMesh);
+  const tobacco = { x: tx - 0.2, z0: tz - 0.34, z1: tz + 0.34, levels: tobaccoLevels.map((y) => y + 0.015) };
+
   const register = {
     customer: { x: cx - 0.95, z: cz },
     clerk: { x: cx + 0.8, z: cz + 0.4, yaw: -Math.PI / 2 },
@@ -506,7 +532,7 @@ export function createSMarket(scene, { x0, x1, z0, z1, height = 3.5, wall = '#d9
     for (const o of [...hide, ceiling, ...lightPanels]) o.visible = show;
   }
 
-  return { colliders, update, isInside, shelves, register, baskets };
+  return { colliders, update, isInside, shelves, register, baskets, tobacco };
 }
 
 // Light floor tiles with grey grout, one tile per texture
