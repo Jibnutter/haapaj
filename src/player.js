@@ -76,6 +76,7 @@ export function createPlayer(scene, camera, world) {
     if (e.code === 'KeyE' && mode !== 'sitting') toggleRide();
     if (e.code === 'KeyF' && world.realEstate?.interact(seating)) return; // broker, elevator
     if (e.code === 'KeyF' && world.jobs?.interact()) return; // talking to a job contact
+    if (e.code === 'KeyF' && world.npcs?.interact()) return; // talking to people on the street
     if (e.code === 'KeyF' && !world.apartment.interact(shop.bag, seating)) shop.interact(person);
     if (e.code === 'KeyG') world.apartment.eat(); // eat what you hold (also at the fridge, where F puts it back)
     if (e.code === 'KeyR' && mode !== 'walking') resetBike();

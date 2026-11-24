@@ -6,6 +6,7 @@ import { createDayNight } from './daynight.js';
 import { createPostProcessing } from './post.js';
 import { createTv } from './tv.js';
 import { createJobs } from './jobs.js';
+import { createNpcs } from './npcs.js';
 import { createPhone } from './phone.js';
 import { wallet } from './money.js';
 import { createRain } from './rain.js';
@@ -37,6 +38,8 @@ const post = createPostProcessing(renderer, scene, camera);
 // Jobs (taken on the phone) and the phone itself (X)
 const jobs = createJobs(scene, { person: player.person, clock: dayNight.state, pizzeria: world.pizzeria });
 world.jobs = jobs; // F talks to job contacts first (player.js)
+const npcs = createNpcs(scene, { heightAt: world.heightAt });
+world.npcs = npcs; // then to people on the street
 const phone = createPhone({
   wallet, clock: dayNight.state, jobs, colliders: world.colliders,
   player: () => ({ x: focus.x, z: focus.z, yaw: player.mode === 'riding' ? player.heading : player.person.rotation.y }),
@@ -301,6 +304,7 @@ renderer.setAnimationLoop(() => {
   updateClock();
   post.setNight(night);
   jobs.update(dt, focus, player.person.getWorldPosition(personPos), player.mode === 'walking');
+  npcs.update(dt, focus, personPos, player.mode === 'walking', player.mode === 'riding' ? player.bike : null, camera, player.person);
   world.pizzeria.update(dt, focus, !usingOrbit);
   world.realEstate.update(dt, player.seating, player.mode === 'walking');
   phone.update();
