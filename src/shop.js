@@ -77,7 +77,7 @@ export function productMesh(id) {
 // parts once the file has loaded (now, if it already has). Each copy has its own
 // materials, and `material.emissive.setHex()` lights up all of them (the cursor's highlight)
 // like on a single-mesh product. userData.loaded tells whether the parts are in yet.
-const models = {}; // url → { template, waiting: [groups] }
+const models = {}; // url → { template, waiting: [fill functions of groups made before it loaded] }
 function modelProduct(product) {
   const group = new THREE.Group();
   group.userData.width = product.width;
@@ -113,12 +113,12 @@ function modelProduct(product) {
       t.position.y -= box.min.y;
       wrap.add(t);
       m.template = wrap;
-      for (const g of m.waiting) fill(wrap);
+      for (const fillOne of m.waiting) fillOne(wrap);
       m.waiting = [];
     }, undefined, (err) => console.error('Could not load', product.model, err));
   }
   if (m.template) fill(m.template);
-  else m.waiting.push(group);
+  else m.waiting.push(fill);
   return group;
 }
 
