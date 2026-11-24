@@ -42,3 +42,5 @@
   [@songrages/7302972303917190442](https://www.tiktok.com/@songrages/video/7302972303917190442) ("Do you speak English?").
 - **Blue pack warning photo** (`public/textures/low-cortisol.jpg`): the "Low Cortisol" cover art from
   [Spotify](https://open.spotify.com/track/3AcCrON28u5laGrCAbPM6H).
+- **Energy drink can design** (`public/textures/kong-strong.jpg`): the Kong Strong (Lidl) can design, via
+  [Pinterest](https://www.pinterest.com/pin/kong-strong-lidl--576320083581375411/).

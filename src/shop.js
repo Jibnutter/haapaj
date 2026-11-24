@@ -26,7 +26,8 @@ const PRODUCTS = [
   { id: 'coffee', name: 'Coffee 500 g', price: 5.49, shape: 'bag', colors: ['#b3171d', '#f3d27a'], label: 'KAHVI' },
   { id: 'chips', name: 'Crisps', price: 2.39, shape: 'chips', colors: ['#f0c419', '#c8281e'], label: 'SIPSIT' },
   { id: 'candy', name: 'Pick & mix sweets', price: 2.99, shape: 'chips', colors: ['#e6407a', '#ffffff'], label: 'KARKKI' },
-  { id: 'energy', name: 'Energy drink', price: 1.89, shape: 'can', colors: ['#1d1f24', '#7cf03c'], label: 'ENERGY' },
+  { id: 'energy', name: 'Energy drink', price: 1.89, shape: 'can', colors: ['#1d1f24', '#7cf03c'], label: 'ENERGY',
+    wrap: '/textures/kong-strong.jpg' }, // a printed design all the way around the can
   { id: 'soda', name: 'Soda 1.5 l', price: 2.19, shape: 'bottle', colors: ['#c62a20', '#ffffff'], label: 'LIMSA' },
   { id: 'sausage', name: 'Ring sausage', price: 3.29, shape: 'sausage', colors: ['#8d3b2c', '#e9c9a0'], label: '' },
   { id: 'banana', name: 'Bananas', price: 1.59, shape: 'banana', colors: ['#f2d23c', '#6b5a22'], label: '' },
@@ -590,6 +591,7 @@ function buildLook(product) {
     }
     case 'can': {
       const g = new THREE.CylinderGeometry(0.033, 0.033, 0.16, 20).translate(0, 0.08, 0);
+      if (product.wrap) return { geometry: silverCaps(g), material: mat({ map: wrapTexture(product), metalness: 0.45, roughness: 0.35 }), width: 0.07 };
       return { geometry: g, material: mat({ map: printed(256, 128), metalness: 0.6, roughness: 0.35 }), width: 0.07 };
     }
     case 'bottle': {
@@ -721,6 +723,46 @@ function buildLook(product) {
     default:
       return { geometry: new THREE.BoxGeometry(0.1, 0.1, 0.1), material: mat({ color: main }), width: 0.1 };
   }
+}
+
+// A can's printed design: the picture twice around (so it isn't stretched much), and a silver
+// strip along the top for the rim. Loads in the background, redrawn when it arrives.
+function wrapTexture(product) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 816;
+  const ctx = canvas.getContext('2d');
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const rim = () => {
+    const g = ctx.createLinearGradient(0, 0, 0, 16);
+    g.addColorStop(0, '#d8dadc');
+    g.addColorStop(1, '#8c9094');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 1024, 16);
+  };
+  ctx.fillStyle = product.colors[0];
+  ctx.fillRect(0, 0, 1024, 816);
+  rim();
+  const img = new Image();
+  img.onload = () => {
+    ctx.drawImage(img, 0, 16, 512, 800);
+    ctx.drawImage(img, 512, 16, 512, 800);
+    rim();
+    tex.needsUpdate = true;
+  };
+  img.src = product.wrap;
+  return tex;
+}
+// The can's top and bottom show the silver strip of its texture
+function silverCaps(geometry) {
+  const uv = geometry.attributes.uv;
+  const index = geometry.index;
+  for (const group of geometry.groups.slice(1)) { // [side, top, bottom]
+    for (let i = group.start; i < group.start + group.count; i++) uv.setXY(index.getX(i), 0.5, 0.995);
+  }
+  return geometry;
 }
 
 // A pack with pictures: the brand logo across the top, and the health warning below it, a
