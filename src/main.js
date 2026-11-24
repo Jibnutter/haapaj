@@ -63,6 +63,7 @@ controls.maxDistance = 30;
 controls.maxPolarAngle = Math.PI / 2 - 0.05; // don't go below the ground
 // Handle for poking at the game from the browser console while developing
 const fpArms = createFpArms(camera, player.person);
+player.backpack.hand = world.apartment.handSlot; // the backpack's hand slot is what you hold
 const reachAt = new THREE.Vector3();
 if (import.meta.env.DEV) window.haapaj = { scene, camera, controls, world, player, dayNight, jobs, phone, fpArms };
 const focus = player.getFocus(new THREE.Vector3());
@@ -300,7 +301,7 @@ renderer.setAnimationLoop(() => {
   world.garage.update(focus, !!garageView);
   world.smarket.update(focus, !usingOrbit);
   // (after the S-market, which shows the floors above again when you're outside it)
-  world.apartment.update(dt, focus, player.person, player.mode === 'walking', !usingOrbit, player.shopBag, player.sitting);
+  world.apartment.update(dt, focus, player.person, player.mode === 'walking', !usingOrbit, player.backpack, player.sitting);
 
   // Day and night: sky, sun/moon, and everything that lights up in the dark
   const night = dayNight.update(dt, focus, camera.position);

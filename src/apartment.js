@@ -429,7 +429,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     // middle of the screen in first person)
     if (fridgeTarget) fridgeTarget.material.emissive.setHex(0x000000);
     fridgeTarget = null;
-    if (fridgeOpen && openAmount > 0.6 && !heldFood && api.camera && !bag.length) {
+    if (fridgeOpen && openAmount > 0.6 && !heldFood && api.camera && !bag.forFridge.length) {
       const locked = !!document.pointerLockElement;
       const mx = locked || !mouseSeen ? innerWidth / 2 : mouse.x;
       const my = locked || !mouseSeen ? innerHeight / 2 : mouse.y;
@@ -490,7 +490,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     if (nearLocker) prompt = locker.isOpen ? '' : 'F – type a code on the locker';
     if (sitting) prompt = sleep ? '' : 'F or WASD – get up';
     if (nearFridge) {
-      if (bag.length) prompt = `F – put your shopping in the fridge (${bag.length})`;
+      if (bag.forFridge.length) prompt = `F – put your food from the backpack in the fridge (${bag.forFridge.length})`;
       else if (fridgeTarget) prompt = `F – take ${productName(stock[fridgeTarget.userData.stockIndex])}`;
       else prompt = fridgeOpen ? 'F – close the fridge' : 'F – open the fridge';
     }
@@ -555,6 +555,32 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     }
   }
 
+  // Into your left hand: entry { id, left? } (from the fridge or the backpack)
+  function hold(entry) {
+    if (heldFood || !api.person) return false;
+    const mesh = productMesh(entry.id);
+    mesh.scale.setScalar(0.85);
+    mesh.position.set(0, -0.12, 0.03);
+    mesh.rotation.set(Math.PI / 2, 0, 0); // stands up out of the fist
+    api.person.userData.leftHand.add(mesh);
+    heldFood = { ...entry, mesh };
+    return true;
+  }
+  // The backpack's hand slot (backpack.js)
+  const handSlot = {
+    get busy() { return eating > 0 || !!consumer?.active; },
+    get() { return heldFood ? entryOf(heldFood) : null; },
+    hold(entry) { return !handSlot.busy && hold(entry); },
+    release() {
+      if (!heldFood || handSlot.busy) return null;
+      const entry = entryOf(heldFood);
+      heldFood.mesh.removeFromParent();
+      heldFood = null;
+      return entry;
+    },
+  };
+  const entryOf = (h) => (h.left !== undefined ? { id: h.id, left: h.left } : { id: h.id });
+
   function eat() {
     if (!heldFood || eating > 0 || consumer?.active) return !!heldFood;
     const held = heldFood;
@@ -591,18 +617,13 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
       return true;
     }
     // Take what you point at in the open fridge into your left hand
-    if (nearFridge && fridgeOpen && fridgeTarget && !bag.length && api.person) {
+    if (nearFridge && fridgeOpen && fridgeTarget && !bag.forFridge.length && api.person) {
       const index = fridgeTarget.userData.stockIndex;
       const id = stock.splice(index, 1)[0];
       saveFridge(stock);
       showStock();
       fridgeTarget = null;
-      const mesh = productMesh(id);
-      mesh.scale.setScalar(0.85);
-      mesh.position.set(0, -0.12, 0.03);
-      mesh.rotation.set(Math.PI / 2, 0, 0); // stands up out of the fist
-      api.person.userData.leftHand.add(mesh);
-      heldFood = { id, mesh };
+      hold({ id });
       message = `You took: ${productName(id)}`;
       messageTime = 2;
       return true;
@@ -640,9 +661,9 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
       return true;
     }
     if (!nearFridge) return false;
-    if (bag.length) {
-      const n = bag.length;
-      stock.push(...bag.splice(0));
+    if (bag.forFridge.length) {
+      const n = bag.forFridge.length;
+      stock.push(...bag.takeForFridge().map((e) => e.id));
       saveFridge(stock);
       showStock();
       setFridge(true);
@@ -660,6 +681,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     get fridgeTarget() { return fridgeTarget; },
     get consumer() { return consumer; },
     get heldFood() { return heldFood; },
+    handSlot,
     tv: { screen, get on() { return tvOn; } },
   }));
 }

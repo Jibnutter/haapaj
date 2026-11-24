@@ -7,6 +7,7 @@ import { createEngineSound } from './engine-sound.js';
 import { createGarageMenu } from './garage-menu.js';
 import { BIKES } from './bikes.js';
 import { createShop } from './shop.js';
+import { createBackpack } from './backpack.js';
 import { createFootsteps } from './footsteps.js';
 
 const WALK_SPEED = 4; // m/s
@@ -77,7 +78,7 @@ export function createPlayer(scene, camera, world) {
     if (e.code === 'KeyF' && world.realEstate?.interact(seating)) return; // broker, elevator
     if (e.code === 'KeyF' && world.jobs?.interact()) return; // talking to a job contact
     if (e.code === 'KeyF' && world.npcs?.interact()) return; // talking to people on the street
-    if (e.code === 'KeyF' && !world.apartment.interact(shop.bag, seating)) shop.interact(person);
+    if (e.code === 'KeyF' && !world.apartment.interact(backpack, seating)) shop.interact(person);
     if (e.code === 'KeyG') world.apartment.eat(); // eat what you hold (also at the fridge, where F puts it back)
     if (e.code === 'KeyR' && mode !== 'walking') resetBike();
   });
@@ -87,7 +88,8 @@ export function createPlayer(scene, camera, world) {
   const hud = createHud();
   const footsteps = createFootsteps();
   let stride = 0; // m walked since the last footstep
-  const shop = createShop(scene, world.smarket, camera);
+  const backpack = createBackpack(); // Q
+  const shop = createShop(scene, world.smarket, camera, backpack);
   world.colliders.push(...shop.colliders); // the clerk
   const sound = createEngineSound();
   const cameraPos = new THREE.Vector3();
@@ -379,7 +381,7 @@ export function createPlayer(scene, camera, world) {
     seating, // position, floorY, teleport() (for the elevator)
     get sitting() { return mode === 'sitting'; },
     shop,
-    shopBag: shop.bag, // product ids bought and carried (the apartment's fridge takes them)
+    backpack, // product ids bought and carried (the apartment's fridge takes them)
   };
 }
 

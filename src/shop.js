@@ -4,7 +4,7 @@ import { wallet } from './money.js';
 
 // Shopping in the S-market. Single products stand on the shelf ledges; walk up to one
 // and press F to put it in your basket. Take the basket to the checkout, where the clerk
-// stands, and press F to pay. Paid things go in your shopping bag. Walk out with unpaid
+// stands, and press F to pay. Paid things go in your backpack (backpack.js, Q), and you can only buy what fits in it. Walk out with unpaid
 // things and the alarm goes off and they go back on the shelves.
 //
 // Pointing: a small ring cursor sits on the product F would take, with its name and price.
@@ -65,7 +65,8 @@ export function productMesh(id) {
 }
 export const productName = (id) => byId[id]?.name ?? id;
 
-export function createShop(scene, smarket, camera) {
+// backpack: where paid things go (backpack.js); the basket only takes what will fit in it
+export function createShop(scene, smarket, camera, backpack) {
   // Mouse position in normalized screen coordinates; the middle when the mouse is captured
   const mouse = new THREE.Vector2(0, 0);
   let mouseSeen = false;
@@ -118,7 +119,6 @@ export function createShop(scene, smarket, camera) {
   const clerkCollider = { x: kx, z: kz, hw: 0.3, hd: 0.3, rot: 0 };
 
   const basket = []; // items in the basket, not paid: { mesh, product, home, homeRot }
-  const bag = []; // product ids you have bought
   let target = null; // the product you'd take with F
   let atRegister = false;
   let atBaskets = false;
@@ -203,7 +203,7 @@ export function createShop(scene, smarket, camera) {
     flights.at(-1).scaleTo = IN_BASKET;
   }
 
-  // ---- Checkout: one by one onto the belt, along it to the scanner, beep, into the bag ----
+  // ---- Checkout: one by one onto the belt, along it to the scanner, beep, into the backpack ----
   const belt = smarket.register.belt;
   const bagging = smarket.register.bagging;
   const BELT_SPEED = 0.55; // m/s
@@ -255,10 +255,10 @@ export function createShop(scene, smarket, camera) {
         ui.beep();
       }
       if (b.scanned && b.z >= bagging.z - 1e-3) {
-        // Into your shopping bag
+        // Into your backpack
         b.item.mesh.visible = false;
         b.item.mesh.scale.setScalar(1);
-        bag.push(b.item.product.id);
+        if (!backpack.add(b.item.product.id)) say(`No room in your backpack for the ${b.item.product.name}!`);
         c.onBelt.splice(i--, 1);
         continue;
       }
@@ -360,7 +360,7 @@ export function createShop(scene, smarket, camera) {
     else if (atBaskets) prompt = holding ? (basket.length ? '' : 'F – put the basket back') : 'F – take a shopping basket';
     else if (target) prompt = holding ? `F – take ${target.product.name} (${euro(target.product.price)})` : 'Take a shopping basket by the door first';
     else if (atRegister) prompt = 'Checkout – take some items from the shelves first';
-    ui.render({ prompt, message: messageTime > 0 ? message : '', wallet: wallet.money, basket, bag, inside });
+    ui.render({ prompt, message: messageTime > 0 ? message : '', wallet: wallet.money, basket, bag: backpack.items.map((e) => e.id), inside, room: backpack.free });
 
     // The cursor on the product you're pointing at
     if (target) {
@@ -412,6 +412,11 @@ export function createShop(scene, smarket, camera) {
         say('Take a shopping basket first – they\'re by the door, on the left.');
         return true;
       }
+      if (basket.length >= backpack.free) {
+        say(backpack.free === 0 ? 'Your backpack is full – you can only carry 5 things.'
+          : `Your backpack only fits ${backpack.free} more – that's all you can buy.`);
+        return true;
+      }
       putInBasket(target);
       say(`${target.product.name} in the basket`);
       target.mesh.material.emissive.setHex(0x000000);
@@ -421,7 +426,7 @@ export function createShop(scene, smarket, camera) {
     return false;
   }
 
-  return { update, interact, colliders: [clerkCollider], wallet, bag, get target() { return target?.mesh ?? null; } };
+  return { update, interact, colliders: [clerkCollider], wallet, get target() { return target?.mesh ?? null; } };
 }
 
 // A plastic shopping basket: blue walls with a grid of holes, a black rim and a handle
@@ -695,13 +700,13 @@ function createShopUi() {
 
   let last = '';
   return {
-    render({ prompt: p, message, wallet, basket, bag, inside }) {
+    render({ prompt: p, message, wallet, basket, bag, inside, room }) {
       prompt.textContent = p;
       prompt.style.display = p ? 'block' : 'none';
       note.textContent = message;
       note.style.display = message ? 'block' : 'none';
 
-      const show = inside || basket.length || bag.length;
+      const show = inside || basket.length;
       const counts = (ids) => {
         const c = new Map();
         for (const id of ids) c.set(id, (c.get(id) ?? 0) + 1);
@@ -713,9 +718,9 @@ function createShopUi() {
           <span style="background:#054373;color:#fff;border-radius:50%;width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;font-size:12px">S</span>
           S-market</div>
         <div style="margin-top:6px">Wallet: <b>${euro(wallet)}</b></div>
-        ${basket.length ? `<div style="margin-top:6px;font-weight:600">Basket (${euro(basketTotal)})</div>
+        ${basket.length ? `<div style="margin-top:6px;font-weight:600">Basket (${euro(basketTotal)}) · ${basket.length}/${room}</div>
           <div style="font-size:12px;opacity:.85">${counts(basket.map((i) => i.product.id)).join('<br>')}</div>` : ''}
-        ${bag.length ? `<div style="margin-top:6px;font-weight:600">Shopping bag</div>
+        ${bag.length ? `<div style="margin-top:6px;font-weight:600">Backpack (${bag.length}/5) · Q</div>
           <div style="font-size:12px;opacity:.85">${counts(bag).join('<br>')}</div>` : ''}
         ${inside && !basket.length && !bag.length ? '<div style="font-size:12px;opacity:.7;margin-top:4px">Take items from the shelves (F) and pay at the checkout.</div>' : ''}`;
       if (html !== last) {
