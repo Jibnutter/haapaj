@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createPerson } from './person.js';
 import { wallet } from './money.js';
 
@@ -35,7 +36,7 @@ const PRODUCTS = [
   { id: 'cigs-blue', name: 'Cigarettes Blue, 20 pack', price: 9.2, shape: 'pack', colors: ['#1d4e9a', '#ffffff'], label: 'NORTH' },
   { id: 'snus', name: 'Snus, original', price: 6.5, shape: 'snus', colors: ['#2a2a2a', '#d9b44a'], label: 'GENERAL' },
   { id: 'snus-mint', name: 'Snus, mint white', price: 6.9, shape: 'snus', colors: ['#e8f4f2', '#1f8a7a'], label: 'ICE' },
-  { id: 'beer', name: 'Beer 0.5 l', price: 2.49, shape: 'can', colors: ['#d9b23a', '#1a1a1a'], label: 'OLUT' },
+  { id: 'beer', name: 'Beer 0.33 l', price: 2.49, shape: 'model', model: '/models/beer-bottle.glb', height: 0.24, width: 0.08, colors: ['#5a2a08', '#d9b23a'] },
   // Medicine: sold at the drugstore (drugstore.js), not on the S-market's shelves
   { id: 'burana', name: 'Burana 400 mg', price: 6.9, shape: 'pills', colors: ['#ffffff', '#d6262e'], label: 'BURANA' },
   { id: 'panadol', name: 'Panadol 500 mg', price: 5.5, shape: 'pills', colors: ['#1d4e9a', '#ffffff'], label: 'PANADOL' },
@@ -65,12 +66,62 @@ const lookCache = {};
 export function productMesh(id) {
   const product = byId[id];
   if (!product) return null;
+  if (product.shape === 'model') return modelProduct(product);
   const look = (lookCache[id] ??= buildLook(product));
   const mesh = new THREE.Mesh(look.geometry, look.material.clone());
   mesh.castShadow = true;
   mesh.userData.width = look.width;
   return mesh;
 }
+// Products made from a 3D model file (the beer bottle, CREDITS.md): a group that gets its
+// parts once the file has loaded (now, if it already has). Each copy has its own
+// materials, and `material.emissive.setHex()` lights up all of them (the cursor's highlight)
+// like on a single-mesh product. userData.loaded tells whether the parts are in yet.
+const models = {}; // url → { template, waiting: [groups] }
+function modelProduct(product) {
+  const group = new THREE.Group();
+  group.userData.width = product.width;
+  group.userData.loaded = false;
+  group.material = { emissive: { setHex: (v) => group.traverse((o) => { if (o.isMesh) o.material.emissive?.setHex(v); }) } };
+  const fill = (template) => {
+    const copy = template.clone(true);
+    copy.traverse((o) => {
+      if (o.isMesh) {
+        o.material = o.material.clone();
+        o.castShadow = true;
+      }
+    });
+    group.add(copy);
+    group.userData.loaded = true;
+  };
+  let m = models[product.model];
+  if (!m) {
+    m = models[product.model] = { template: null, waiting: [] };
+    new GLTFLoader().load(product.model, (gltf) => {
+      // Stand it up on its bottom at the origin, product.height tall
+      const t = gltf.scene;
+      t.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(t);
+      const size = box.getSize(new THREE.Vector3());
+      const wrap = new THREE.Group();
+      t.scale.multiplyScalar(product.height / size.y);
+      t.updateMatrixWorld(true);
+      box.setFromObject(t);
+      const c = box.getCenter(new THREE.Vector3());
+      t.position.x -= c.x;
+      t.position.z -= c.z;
+      t.position.y -= box.min.y;
+      wrap.add(t);
+      m.template = wrap;
+      for (const g of m.waiting) fill(wrap);
+      m.waiting = [];
+    }, undefined, (err) => console.error('Could not load', product.model, err));
+  }
+  if (m.template) fill(m.template);
+  else m.waiting.push(group);
+  return group;
+}
+
 export const productName = (id) => byId[id]?.name ?? id;
 export const productInfo = (id) => byId[id] ?? null; // { id, name, price, … }
 
@@ -325,10 +376,12 @@ export function createShop(scene, smarket, camera, backpack) {
       if (locked || mouseSeen) {
         raycaster.setFromCamera(locked ? screenPos.set(0, 0, 0) : mouse, camera);
         const visible = items.filter((item) => item.onShelf);
-        const hit = raycaster.intersectObjects(visible.map((item) => item.mesh), false)[0];
+        const hit = raycaster.intersectObjects(visible.map((item) => item.mesh), true)[0];
         if (hit) {
-          const item = visible.find((it) => it.mesh === hit.object);
-          if (Math.hypot(item.mesh.position.x - p.x, item.mesh.position.z - p.z) < POINT_REACH) target = item;
+          // (a product made of several parts, like the beer bottle: the part's product)
+          let item = null;
+          for (let o = hit.object; o && !item; o = o.parent) item = visible.find((it) => it.mesh === o);
+          if (item && Math.hypot(item.mesh.position.x - p.x, item.mesh.position.z - p.z) < POINT_REACH) target = item;
         }
       }
     }

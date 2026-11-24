@@ -127,6 +127,7 @@ export function createPhone({ wallet, clock, jobs, needs, player, colliders }) {
         <div data-bar="${n.key}" style="height:100%;width:50%;border-radius:9px;background:${n.color};transition:width .4s ease"></div></div>
       <div data-say="${n.key}" style="font-size:11px;opacity:.6;margin-top:4px"></div>
     </div>`).join('')}
+    <div data-dizzy style="display:none;padding:8px 10px;border-radius:10px;background:rgba(166,107,255,0.18);font-size:13px">😵 You're dizzy – too much beer or smoking. It wears off.</div>
     <div style="font-size:11px;opacity:.5;line-height:1.5;margin-top:auto">Medicine from the drugstore heals you. Food for hunger,
       drinks for thirst. Beer, cigarettes, snus and coffee keep you sane.</div>`;
   const healthBar = document.createElement('div');
@@ -139,6 +140,7 @@ export function createPhone({ wallet, clock, jobs, needs, player, colliders }) {
     thirst: ['Parched', 'Thirsty', 'Fine', 'Hydrated'], sanity: ['Losing it', 'On edge', 'Okay', 'Calm'],
   };
   function renderHealth() {
+    healthList.querySelector('[data-dizzy]').style.display = needs.dizzy > 0 ? 'block' : 'none';
     for (const n of NEEDS) {
       const v = needs.values[n.key];
       healthList.querySelector(`[data-bar="${n.key}"]`).style.width = `${v}%`;

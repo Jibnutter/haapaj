@@ -95,6 +95,32 @@ controls.maxPolarAngle = Math.PI / 2 - 0.05; // don't go below the ground
 const fpArms = createFpArms(camera, player.person);
 player.backpack.hand = world.apartment.handSlot; // the backpack's hand slot is what you hold
 const reachAt = new THREE.Vector3();
+
+// Dizzy (needs.js: too much beer or smoking): the view rolls and sways, the picture blurs,
+// and on foot you drift from side to side
+let dizzyTime = 0;
+let lastBlur = '';
+function updateDizzy(dt) {
+  const d = needs.dizzy;
+  dizzyTime += dt;
+  if (d > 0.001) {
+    const t = dizzyTime;
+    camera.rotateZ((Math.sin(t * 0.9) + 0.5 * Math.sin(t * 2.3)) * 0.1 * d);
+    camera.rotateX(Math.sin(t * 0.63) * 0.05 * d);
+    camera.rotateY(Math.sin(t * 0.47 + 1) * 0.07 * d);
+    if (player.mode === 'walking') {
+      const p = player.person;
+      const side = Math.sin(t * 0.8) * 0.9 * d * dt;
+      p.position.x += Math.cos(p.rotation.y) * side;
+      p.position.z -= Math.sin(p.rotation.y) * side;
+    }
+  }
+  const blur = d > 0.01 ? `blur(${(d * 2.5).toFixed(1)}px) saturate(${(1 + d * 0.5).toFixed(2)})` : '';
+  if (blur !== lastBlur) {
+    renderer.domElement.style.filter = blur;
+    lastBlur = blur;
+  }
+}
 if (import.meta.env.DEV) window.haapaj = { scene, camera, controls, world, player, dayNight, jobs, phone, fpArms };
 const focus = player.getFocus(new THREE.Vector3());
 controls.target.copy(focus).setY(focus.y + CAMERA_TARGET_HEIGHT);
@@ -328,6 +354,7 @@ renderer.setAnimationLoop(() => {
   const pointedAt = player.shop.target ?? world.apartment.fridgeTarget; // the right hand reaches for it
   fpArms.update(dt, onFoot() && !usingOrbit && !garageView && !player.seating.seat?.lie,
     pointedAt ? pointedAt.getWorldPosition(reachAt) : null);
+  updateDizzy(dt);
   world.garage.update(focus, !!garageView);
   world.smarket.update(focus, !usingOrbit);
   // (after the S-market, which shows the floors above again when you're outside it)

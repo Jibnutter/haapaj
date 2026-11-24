@@ -11,6 +11,9 @@
 //   Thirst  – any drink except coffee
 //   Sanity  – beer, cigarettes, snus and coffee (brewed at home)
 //
+// Too much beer or smoking (a buzz that wears off over a few game hours) makes you dizzy:
+// the view sways and blurs (main.js). See `dizzy`.
+//
 // At 0 health you pass out and wake up at home (onCollapse), patched up a bit.
 //
 // createNeeds({ clock, onCollapse() → bool (true if it could happen now) })
@@ -18,6 +21,11 @@
 
 const KEY = 'haapajarvi.needs';
 const PER_HOUR = { hunger: -1, thirst: -1.5, sanity: -0.625 };
+// Too much beer or tobacco makes you dizzy: each adds to a buzz that wears off with time
+const BUZZ = { beer: 1, cigs: 0.6, 'cigs-blue': 0.6, snus: 0.3, 'snus-mint': 0.3 };
+const BUZZ_PER_HOUR = -0.4;
+const DIZZY_FROM = 2.5; // buzz where it starts (about 3 beers, or 5 cigarettes in a row)
+const DIZZY_FULL = 5.5;
 
 export const EFFECTS = {
   // food
@@ -46,7 +54,10 @@ export function createNeeds({ clock, onCollapse }) {
   const warned = {};
   const toast = createToast();
 
+  let buzz = 0;
+  let wasDizzy = false;
   function apply(id) {
+    if (BUZZ[id]) buzz += BUZZ[id];
     const fx = EFFECTS[id];
     if (!fx) return '';
     const parts = [];
@@ -68,6 +79,10 @@ export function createNeeds({ clock, onCollapse }) {
     if (hours <= 0) return;
     if (hours > 1) hours *= 0.5; // a jump: you slept
     for (const [k, rate] of Object.entries(PER_HOUR)) values[k] = clamp(values[k] + rate * hours);
+    buzz = Math.max(0, buzz + BUZZ_PER_HOUR * hours);
+    const dizzy = api.dizzy > 0;
+    if (dizzy && !wasDizzy) toast('Whoa… you feel dizzy. Maybe slow down.', '#a66bff');
+    wasDizzy = dizzy;
     let health = 0;
     if (values.hunger <= 0) health -= 2;
     if (values.thirst <= 0) health -= 3;
@@ -97,7 +112,12 @@ export function createNeeds({ clock, onCollapse }) {
     }
   }
 
-  return { values, apply, update };
+  const api = {
+    values, apply, update,
+    // 0 (fine) .. 1 (the room is spinning)
+    get dizzy() { return Math.max(0, Math.min(1, (buzz - DIZZY_FROM) / (DIZZY_FULL - DIZZY_FROM))); },
+  };
+  return api;
 }
 
 const clamp = (v) => Math.max(0, Math.min(100, v));

@@ -26,8 +26,9 @@ const OFFSET = new THREE.Vector3(0, -0.11, 0); // below the eye
 const REACH_OFFSET = new THREE.Vector3(-2, -3, 0);
 const REACH = 0.5; // m from the eye
 // Held things sit higher in the fist in some poses (model units): the can up at the lips
-const HOLD_LIFT = { drink: [-2, 9, 0], puff: [-3, 10, 0], smoke: [-1, 9, 0], throw: [0, 6, 0] };
+const HOLD_LIFT = { snus: [-2, 6, 2], drink: [-2, 9, 0], puff: [-3, 10, 0], smoke: [-1, 9, 0], throw: [0, 6, 0] };
 const PALM = new THREE.Vector3(-5, (-0.03 - 0.05) / SCALE, -0.12 / SCALE);
+const R_PALM = new THREE.Vector3(0, -0.03 / SCALE, -0.12 / SCALE); // (a held thing's hand-frame offset undone)
 
 // Wrist targets in model space (+z forward, +x the left hand's side, y up; the eye is at
 // y ≈ 9 with OFFSET)
@@ -35,7 +36,7 @@ const TARGETS = {
   // idle: hanging at your side (out of view); front: holding something up; eat/drink/puff:
   // to the mouth; smoke: cigarette held low between drags; throw: arm out to toss it
   left: { idle: [23, -36, 2], front: [10, -7, 25], eat: [4, -4, 16], drink: [3, 0, 14], puff: [2, -2, 12],
-    smoke: [14, -14, 22], throw: [12, -1, 31] },
+    smoke: [14, -14, 22], throw: [12, -1, 31], snus: [7, -3, 21] },
   // take: to the left hand (taking a cigarette from the pack); light: the lighter at the tip
   right: { idle: [-23, -36, 2], carry: [-23, -36, 2], take: [3, -8, 24], light: [-4, -8, 15], mouth: [-2, -4, 12] },
 };
@@ -55,12 +56,14 @@ export function createFpArms(camera, person) {
     hand.parent.parent.traverse((o) => { if (o.isMesh) ownArmMeshes.push(o); });
   }
   // What the left hand holds at the start is part of the hand; anything added later is food
-  const ownSet = new Set(person.userData.leftHand.children);
+  const ownSet = new Set([...person.userData.leftHand.children, ...person.userData.rightHand.children]);
 
   let model = null;
   let arms = null; // { left, right }: { upper, fore, wrist, bindUpper, bindFore, a, b, pole, target }
   let anchor = null; // in the left hand: held food goes here
   let knuckle = null; // the left middle finger's base
+  let rAnchor = null; // the same in the right hand (a snus pouch on its way to the mouth)
+  let rKnuckle = null;
   new GLTFLoader().load('/models/fp-arms.glb', (gltf) => {
     model = gltf.scene;
     const bones = {};
@@ -94,6 +97,11 @@ export function createFpArms(camera, person) {
     anchor.rotation.set(-Math.PI / 2, 0, 0);
     root.add(anchor);
     knuckle = bones.L_middle1_012;
+    rAnchor = new THREE.Object3D();
+    rAnchor.scale.setScalar(1 / SCALE);
+    rAnchor.rotation.set(-Math.PI / 2, 0, 0);
+    root.add(rAnchor);
+    rKnuckle = bones.R_middle1_036;
   }, undefined, (err) => console.error('Could not load the first-person arms', err));
 
   // ---- Two-bone IK in the model's space ----
@@ -155,8 +163,13 @@ export function createFpArms(camera, person) {
       root.visible = show;
       for (const m of ownArmMeshes) m.visible = !show;
       if (arms) {
-        if (show) moveHeld(person.userData.leftHand, anchor);
-        else moveHeld(anchor, person.userData.leftHand);
+        if (show) {
+          moveHeld(person.userData.leftHand, anchor);
+          moveHeld(person.userData.rightHand, rAnchor);
+        } else {
+          moveHeld(anchor, person.userData.leftHand);
+          moveHeld(rAnchor, person.userData.rightHand);
+        }
       }
       camera.getWorldPosition(lastPos);
       lastYaw = camera.rotation.y;
@@ -164,6 +177,7 @@ export function createFpArms(camera, person) {
     }
     if (!show) return;
     if (person.userData.leftHand.children.some((c) => !ownSet.has(c) && !c.isBone)) moveHeld(person.userData.leftHand, anchor);
+    if (person.userData.rightHand.children.some((c) => !ownSet.has(c) && !c.isBone)) moveHeld(person.userData.rightHand, rAnchor);
 
     // Walking bob: from how fast the camera moves over the ground
     const p = camera.getWorldPosition(new THREE.Vector3());
@@ -207,6 +221,10 @@ export function createFpArms(camera, person) {
     model.worldToLocal(knuckle.getWorldPosition(E));
     lift.lerp(goal.set(...(HOLD_LIFT[hold] ?? [0, 0, 0])), k);
     anchor.position.copy(T).lerp(E, 0.6).add(PALM).add(lift);
+    // Right: between the fingertips
+    model.worldToLocal(arms.right.wrist.getWorldPosition(T));
+    model.worldToLocal(rKnuckle.getWorldPosition(E));
+    rAnchor.position.copy(T).lerp(E, 1.3).add(R_PALM);
   }
 
   return { update, root, get arms() { return arms; } };

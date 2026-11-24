@@ -17,7 +17,7 @@ import * as THREE from 'three';
 
 const DRINKS = new Set(['energy', 'soda', 'juice', 'milk', 'beer', 'coffee-cup', 'oil']);
 const SNUS = new Set(['snus', 'snus-mint']);
-const TIN = 20; // pouches in a tin of snus
+const TIN = 10; // pouches in a tin of snus
 const SMOKES = new Set(['cigs', 'cigs-blue']);
 const PACK = 20; // cigarettes in a new pack
 const PUFFS = 3;
@@ -105,6 +105,7 @@ export function createConsumer(scene, { person, camera, groundAt }) {
       }
       return;
     }
+    if (job.held.id === 'beer' && t >= 2.5 && !job.events.has('crumple')) job.events.add('crumple'); // glass: no crumpling
     once('crumple', 2.5, () => {
       sfx.crumple();
       job.crumple = 0;
@@ -176,17 +177,57 @@ export function createConsumer(scene, { person, camera, groundAt }) {
     });
   }
 
-  // ---- Snus: the right hand takes a pouch from the tin and tucks it under the lip ----
+  // ---- Snus: the tin comes up, the lid flips open (pouches inside), the right hand picks
+  // one out, lifts it to your mouth and tucks it under the lip; the lid snaps shut ----
   function snusIt(dt) {
     job.t += dt;
     const t = job.t;
-    ud.leftHold = 'front';
-    ud.rightPose = t < 0.6 ? 'take' : t < 1.4 ? 'mouth' : null;
-    once('lid', 0.25, () => sfx.lid());
-    once('tuck', 1.0, () => sfx.rustle());
-    once('done', 1.7, () => {
+    const tin = job.held.mesh;
+    if (!job.lid) {
+      // A lid on a hinge at the back edge, and the pouches it covers
+      const look = tin.material;
+      job.hinge = new THREE.Group();
+      job.hinge.position.set(0, 0.024, 0.034); // the far edge
+      job.lid = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.006, 24), look.clone());
+      job.lid.position.set(0, 0.003, -0.034);
+      job.hinge.add(job.lid);
+      job.pouches = new THREE.Group();
+      const pouchMat = new THREE.MeshStandardMaterial({ color: 0xf2efe6, roughness: 0.9 });
+      for (let i = 0; i < Math.min(6, job.held.left); i++) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.006, 0.016), pouchMat);
+        p.position.set(((i % 2) - 0.5) * 0.032, 0.024 + Math.floor(i / 4) * 0.004, (Math.floor(i / 2) % 3 - 1) * 0.019);
+        p.rotation.y = (Math.random() - 0.5) * 0.3;
+        job.pouches.add(p);
+      }
+      tin.add(job.hinge, job.pouches);
+    }
+    ud.leftHold = 'snus';
+    // Tip the tin's top toward you so you see into it
+    const tip = Math.min(1, t / 0.3) * (t < 2.0 ? 1 : Math.max(0, 1 - (t - 2.0) / 0.3));
+    tin.rotation.x = Math.PI / 2 - tip * 0.9;
+    ud.rightPose = t < 0.35 ? null : t < 1.0 ? 'take' : t < 1.85 ? 'mouth' : null;
+    // Lid: open 0.2–0.45, shut 1.95–2.1
+    const open = t < 0.2 ? 0 : t < 0.45 ? (t - 0.2) / 0.25 : t < 1.95 ? 1 : Math.max(0, 1 - (t - 1.95) / 0.15);
+    job.hinge.rotation.x = open * 1.9;
+    once('lid', 0.2, () => sfx.lid());
+    once('pick', 0.9, () => { // a pouch from the tin into the right fingers
+      job.pouches.children.at(-1)?.removeFromParent();
+      job.pouch = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.006, 0.016), new THREE.MeshStandardMaterial({ color: 0xf2efe6, roughness: 0.9 }));
+      job.pouch.position.set(0, -0.12, 0.03);
+      job.pouch.rotation.set(Math.PI / 2, 0, 0.4);
+      ud.rightHand.add(job.pouch);
+      sfx.rustle();
+    });
+    once('tuck', 1.7, () => {
+      job.pouch?.removeFromParent();
+      sfx.tuck();
+    });
+    once('shut', 1.95, () => sfx.lid());
+    once('done', 2.3, () => {
+      job.hinge.removeFromParent();
+      job.pouches.removeFromParent();
       job.held.left--;
-      if (job.held.left <= 0) throwIt(job.held.mesh, { rest: 0.034, lie: false, sound: () => sfx.clink() });
+      if (job.held.left <= 0) throwIt(tin, { rest: 0.034, lie: false, sound: () => sfx.clink() });
       finish(job.held.left > 0);
     });
   }
@@ -387,7 +428,12 @@ function createSfx() {
       const { f, t } = hiss('bandpass', 900, 0.8, [[0.08, 0.3], [0.7, 0.12], [1.3, 0.0001]]);
       f.frequency.linearRampToValueAtTime(450, t + 1.3);
     },
-    // A snus tin's lid popping open
+    // A pouch pushed under the lip: a soft wet squelch
+    tuck() {
+      hiss('lowpass', 900, 1, [[0.02, 0.25], [0.15, 0.0001]]);
+      tone('sine', 160, 90, 0.08, 0.12, 0.02);
+    },
+    // A snus tin's lid popping open (or snapping shut)
     lid() {
       tone('square', 900, 600, 0.03, 0.05);
       hiss('highpass', 3000, 0.8, [[0.003, 0.25], [0.03, 0.0001]]);

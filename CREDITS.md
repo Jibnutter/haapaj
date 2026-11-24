@@ -23,6 +23,10 @@
   from [Sketchfab](https://sketchfab.com/3d-models/first-person-arms-e3c42c05b22944e5839deb8e003f0987),
   licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
   Used unmodified; hung on the camera and posed at runtime (two-bone IK on the arms).
+- **Beer bottle** (`public/models/beer-bottle.glb`): "Beer bottle" by [Cosmar_one](https://sketchfab.com/earscosmar),
+  from [Sketchfab](https://sketchfab.com/3d-models/beer-bottle-82b7427f7779422c9451efc13130e997),
+  licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
+  Used unmodified; scaled to 24 cm and stood on its base at runtime.
 
 ## Sounds
 

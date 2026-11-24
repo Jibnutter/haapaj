@@ -157,6 +157,7 @@ function thumb(id) {
     url = renderer.domElement.toDataURL();
     scene.remove(mesh);
   }
+  if (mesh?.userData.loaded === false) return url; // its model isn't in yet: try again next time
   thumbs.set(id, url);
   return url;
 }
