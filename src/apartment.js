@@ -490,7 +490,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     // middle of the screen in first person)
     if (fridgeTarget) fridgeTarget.material.emissive.setHex(0x000000);
     fridgeTarget = null;
-    if (fridgeOpen && openAmount > 0.6 && !heldFood && api.camera && !bag.forFridge.length) {
+    if (fridgeOpen && openAmount > 0.6 && api.camera && !(eating > 0 || consumer?.active)) {
       const locked = !!document.pointerLockElement;
       const mx = locked || !mouseSeen ? innerWidth / 2 : mouse.x;
       const my = locked || !mouseSeen ? innerHeight / 2 : mouse.y;
@@ -553,8 +553,10 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     if (nearLocker) prompt = locker.isOpen ? '' : 'F – type a code on the locker';
     if (sitting) prompt = sleep ? '' : 'F or WASD – get up';
     if (nearFridge) {
-      if (bag.forFridge.length) prompt = `F – put your food from the backpack in the fridge (${bag.forFridge.length})`;
-      else if (fridgeTarget) prompt = `F – take ${productName(stock[fridgeTarget.userData.stockIndex])}`;
+      // Pointing at something: take it (hand first, then the backpack). Otherwise F stores the
+      // food you carry in the backpack, or opens / closes the door.
+      if (fridgeTarget) prompt = `F – take ${productName(stock[fridgeTarget.userData.stockIndex])}`;
+      else if (bag.forFridge.length) prompt = `F – put your food from the backpack in the fridge (${bag.forFridge.length})`;
       else prompt = fridgeOpen ? 'F – close the fridge' : 'F – open the fridge';
     }
     if (nearMaker && (!heldFood || heldFood.id === 'coffee')) {
@@ -570,7 +572,10 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
       const verb = kind === 'drink' ? 'drink' : kind === 'smoke' ? `smoke a cigarette (${heldFood.left ?? 20} left)` : 'eat';
       if (consumer?.active) prompt = consumer.status;
       else if (eating > 0) prompt = 'Nom nom…';
-      else if (nearFridge) prompt = `F – put ${name} back · G – ${verb}`;
+      else if (nearFridge && fridgeTarget) {
+        const next = productName(stock[fridgeTarget.userData.stockIndex]);
+        prompt = bag.free > 0 ? `F – take ${next} (into your backpack, ${bag.free} free) · G – ${verb}` : `Hands and backpack full · G – ${verb}`;
+      } else if (nearFridge) prompt = `F – put ${name} back · G – ${verb}`;
       else prompt = `F – ${verb}${kind === 'smoke' ? '' : ` ${name}`}`;
     }
     ui.render({
@@ -673,6 +678,30 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     if (!started) eating = 1.2;
     return true;
   }
+  // What you point at in the open fridge: into your hand, or if that's full, your backpack
+  // (so you can take several things at once)
+  function takeFromFridge(bag) {
+    const index = fridgeTarget.userData.stockIndex;
+    const id = stock[index];
+    if (heldFood && bag.free <= 0) {
+      message = 'Your hands and backpack are full.';
+      messageTime = 2;
+      return;
+    }
+    stock.splice(index, 1);
+    saveFridge(stock);
+    showStock();
+    fridgeTarget = null;
+    if (!heldFood) {
+      hold({ id });
+      message = `You took: ${productName(id)}`;
+    } else {
+      bag.add({ id });
+      message = `${productName(id)} into your backpack (${bag.count}/5)`;
+    }
+    messageTime = 2;
+  }
+
   // The food in your hand goes back in the fridge (the door opens if it was shut)
   function putBack() {
     stock.push(heldFood.id);
@@ -692,20 +721,14 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     if (heldFood) {
       if (eating > 0 || consumer?.active) return true;
       if (nearMaker && heldFood.id === 'coffee') fillMaker();
+      else if (nearFridge && fridgeOpen && fridgeTarget) takeFromFridge(bag); // your hand's full: into the backpack
       else if (nearFridge) putBack();
       else eat();
       return true;
     }
     // Take what you point at in the open fridge into your left hand
-    if (nearFridge && fridgeOpen && fridgeTarget && !bag.forFridge.length && api.person) {
-      const index = fridgeTarget.userData.stockIndex;
-      const id = stock.splice(index, 1)[0];
-      saveFridge(stock);
-      showStock();
-      fridgeTarget = null;
-      hold({ id });
-      message = `You took: ${productName(id)}`;
-      messageTime = 2;
+    if (nearFridge && fridgeOpen && fridgeTarget && api.person) {
+      takeFromFridge(bag);
       return true;
     }
     if (player?.sitting) {
