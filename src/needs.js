@@ -17,7 +17,7 @@
 //   → { values, apply(id) → text, update(dt) }
 
 const KEY = 'haapajarvi.needs';
-const PER_HOUR = { hunger: -4, thirst: -6, sanity: -2.5 };
+const PER_HOUR = { hunger: -1, thirst: -1.5, sanity: -0.625 };
 
 export const EFFECTS = {
   // food
@@ -69,9 +69,9 @@ export function createNeeds({ clock, onCollapse }) {
     if (hours > 1) hours *= 0.5; // a jump: you slept
     for (const [k, rate] of Object.entries(PER_HOUR)) values[k] = clamp(values[k] + rate * hours);
     let health = 0;
-    if (values.hunger <= 0) health -= 8;
-    if (values.thirst <= 0) health -= 12;
-    if (values.sanity <= 0) health -= 3;
+    if (values.hunger <= 0) health -= 2;
+    if (values.thirst <= 0) health -= 3;
+    if (values.sanity <= 0) health -= 0.75;
     if (values.hunger > 40 && values.thirst > 40 && values.sanity > 20) health += 1.5;
     values.health = clamp(values.health + health * hours);
 
