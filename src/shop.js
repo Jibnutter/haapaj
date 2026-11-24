@@ -32,7 +32,8 @@ const PRODUCTS = [
   { id: 'banana', name: 'Bananas', price: 1.59, shape: 'banana', colors: ['#f2d23c', '#6b5a22'], label: '' },
   { id: 'oil', name: '2-stroke oil 1 l', price: 9.9, shape: 'jug', colors: ['#2b8a3e', '#f2f2f2'], label: '2T' },
   // Tobacco: in the cabinet by the checkout (the clerk asks for ID)
-  { id: 'cigs', name: 'Cigarettes, 20 pack', price: 9.2, shape: 'pack', colors: ['#c8102e', '#ffffff'], label: 'NORTH' },
+  { id: 'cigs', name: 'Cigarettes, 20 pack', price: 9.2, shape: 'pack', colors: ['#c8102e', '#ffffff'], label: 'NORTH',
+    logo: '/textures/marlboro.svg', photo: '/textures/anton.jpg' }, // a printed brand logo and warning photo
   { id: 'cigs-blue', name: 'Cigarettes Blue, 20 pack', price: 9.2, shape: 'pack', colors: ['#1d4e9a', '#ffffff'], label: 'NORTH' },
   { id: 'snus', name: 'Snus, original', price: 6.5, shape: 'snus', colors: ['#2a2a2a', '#d9b44a'], label: 'GENERAL' },
   { id: 'snus-mint', name: 'Snus, mint white', price: 6.9, shape: 'snus', colors: ['#e8f4f2', '#1f8a7a'], label: 'ICE' },
@@ -617,6 +618,7 @@ function buildLook(product) {
     }
     case 'pack': { // a cigarette pack: a white box with a colored top and a warning on the front
       const g = new THREE.BoxGeometry(0.055, 0.088, 0.024).translate(0, 0.044, 0);
+      if (product.logo) return { geometry: g, material: mat({ map: printedPack(product), roughness: 0.45 }), width: 0.06 };
       const map = labelTex(128, 200, (ctx) => {
         ctx.fillStyle = accent;
         ctx.fillRect(0, 0, 128, 200);
@@ -718,6 +720,48 @@ function buildLook(product) {
     default:
       return { geometry: new THREE.BoxGeometry(0.1, 0.1, 0.1), material: mat({ color: main }), width: 0.1 };
   }
+}
+
+// A pack with pictures: the brand logo across the top, and the health warning below it, a
+// photo with TUPAKOINTI TAPPAA ("smoking kills") under it, like on Finnish packs. The
+// pictures load in the background; the texture is redrawn when each one arrives.
+function printedPack(product) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 400;
+  const ctx = canvas.getContext('2d');
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const pics = {};
+  const draw = () => {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 256, 400);
+    if (pics.logo) ctx.drawImage(pics.logo, 0, 0, 256, 154);
+    else {
+      ctx.fillStyle = product.colors[0];
+      ctx.fillRect(0, 0, 256, 150);
+    }
+    ctx.fillStyle = '#111';
+    ctx.fillRect(6, 172, 244, 222);
+    if (pics.photo) ctx.drawImage(pics.photo, 10, 176, 236, 171);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 30px Arial, sans-serif';
+    ctx.fillText('TUPAKOINTI TAPPAA', 128, 372, 236);
+    tex.needsUpdate = true;
+  };
+  draw();
+  for (const key of ['logo', 'photo']) {
+    const img = new Image();
+    img.onload = () => {
+      pics[key] = img;
+      draw();
+    };
+    img.src = product[key];
+  }
+  return tex;
 }
 
 // UVs for an extruded front: map x/y across the label

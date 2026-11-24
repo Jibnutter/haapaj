@@ -33,3 +33,10 @@
 - **Fridge door** (`public/sounds/fridge-door.mp3`): "Door opening and close" from
   [Myinstants](https://www.myinstants.com/en/instant/door-opening-and-close-97972/) (license not stated there).
   The opening and closing halves are played separately.
+
+## Images
+
+- **Cigarette pack logo** (`public/textures/marlboro.svg`): the Marlboro logo, from
+  [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Marlboro_Logo.svg). A trademark of Philip Morris.
+- **Cigarette pack warning photo** (`public/textures/anton.jpg`): a frame from the TikTok video
+  [@songrages/7302972303917190442](https://www.tiktok.com/@songrages/video/7302972303917190442) ("Do you speak English?").
