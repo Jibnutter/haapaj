@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { wallMaterial } from './buildings.js';
 import { productMesh, productName } from './shop.js';
+import { createLocker } from './locker.js';
 
 // The player's apartment: the west part of the square building's ground floor, x0..x1
 // and z0..z1 (outside edges). The front door is on the south side (z1), facing the
@@ -25,6 +26,8 @@ import { productMesh, productName } from './shop.js';
 // to take it in your left hand. At the fridge, F puts it back (G eats it there); anywhere
 // else F eats it. What's in the fridge is saved between
 // visits (localStorage).
+//
+// A metal locker against the back wall has a code lock (locker.js): F and type the code.
 //
 // hide: things above (the upper floors) to hide while you're inside, so the third-person
 // camera can see in. Returns { colliders, update, interact, isInside }.
@@ -229,6 +232,10 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     group.add(model);
   }, undefined, (err) => console.error('Could not load the mattress', err));
 
+  // A locker with a code lock against the back wall, between the plant and the mattress
+  const locker = createLocker(group, colliders, { x: x0 + 2.5, z: wallZ + 0.35, yaw: 0 });
+  let nearLocker = false;
+
   // ---- Mess: it's that kind of apartment -----------------------------------------------------
   const backZ = wallZ; // the closed wall at the back
   const mess = (geometry, material, x, y, z, rx = 0, ry = 0, rz = 0) => {
@@ -410,6 +417,8 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     nearFridge = walking && Math.hypot(p.x - fridgeFront.x, p.z - fridgeFront.z) < FRIDGE_REACH;
     nearTv = walking && !nearFridge && Math.hypot(p.x - tvFront.x, p.z - tvFront.z) < 1.3;
     nearSofa = walking && !nearFridge && !nearTv && Math.abs(p.z - sofaFront.z) < 1.3 && p.x > x0 && p.x < sofaFront.x + 0.6;
+    nearLocker = walking && locker.near(p);
+    locker.update(dt);
     nearMattress = walking && Math.abs(p.x - MATTRESS.x) < 1.6 && p.z > wallZ && p.z < MATTRESS.z + 1.4;
     updateSleep(dt);
     if (!nearFridge) setFridge(false);
@@ -468,6 +477,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
     if (nearTv) prompt = tvOn ? 'F – turn the TV off' : 'F – turn the TV on';
     if (nearSofa) prompt = 'F – sit on the sofa';
     if (nearMattress) prompt = canSleep() ? 'F – go to sleep' : `You can sleep after 18:00 (now ${clockText()})`;
+    if (nearLocker) prompt = locker.isOpen ? '' : 'F – type a code on the locker';
     if (sitting) prompt = sleep ? '' : 'F or WASD – get up';
     if (nearFridge) {
       if (bag.length) prompt = `F – put your shopping in the fridge (${bag.length})`;
@@ -579,6 +589,10 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
       const seat = player.seat;
       if (seat.lie) player.standUp({ x: MATTRESS.x, z: MATTRESS.z + 1.0, yaw: 0 });
       else player.standUp({ x: sofaFront.x, z: seat.z, yaw: Math.PI / 2 });
+      return true;
+    }
+    if (nearLocker && !player?.sitting) {
+      locker.open();
       return true;
     }
     if (nearMattress && player) {
