@@ -207,7 +207,7 @@ export function createApartment(scene, { x0, x1, z0, z1, height = 3.5, wall = '#
   const bed = { x: MATTRESS.x + 0.95, z: MATTRESS.z, yaw: Math.PI / 2, lie: true, height: 0.3, busy: false };
   let nearMattress = false;
   colliders.push({ x: MATTRESS.x, z: MATTRESS.z, hw: MATTRESS.length / 2, hd: 0.45, rot: 0 });
-  new GLTFLoader().load('/models/mattress.glb', (gltf) => {
+  new GLTFLoader().load('models/mattress.glb', (gltf) => {
     const model = gltf.scene;
     model.updateMatrixWorld(true);
     const box3 = new THREE.Box3().setFromObject(model);
@@ -1030,7 +1030,7 @@ function createSounds() {
   const ready = () => {
     if (ctx) return ctx;
     ctx = new AudioContext();
-    fetch('/sounds/fridge-door.mp3').then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b))
+    fetch('sounds/fridge-door.mp3').then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b))
       .then((decoded) => { buffer = decoded; }).catch((err) => console.error('Fridge sound failed', err));
     return ctx;
   };

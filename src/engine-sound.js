@@ -19,7 +19,7 @@ const SHIFT_DOWN_RPM = 4800;
 // rpm per (m/s) of road speed in each gear; 5th tops out around 90 km/h
 const GEARS = [1600, 1050, 760, 560, 420];
 const SAMPLE_RPM = 7000;
-const SAMPLE_FILES = ['/sounds/engine.mp3', '/sounds/engine.ogg', '/sounds/engine.wav'];
+const SAMPLE_FILES = ['sounds/engine.mp3', 'sounds/engine.ogg', 'sounds/engine.wav'];
 
 export function createEngineSound() {
   let ctx = null;

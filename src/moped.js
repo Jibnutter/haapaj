@@ -7,7 +7,7 @@ import { createRig, WHEEL_RADIUS } from './moped-models.js';
 
 // "krm90/100 exhaust" by veeti22, CC-BY-4.0 (see CREDITS.md). Simplified copy: centered,
 // header end pointing forward (+z), real size in meters. Fits the mopo model.
-const EXHAUST_URL = '/models/exhaust.glb';
+const EXHAUST_URL = 'models/exhaust.glb';
 const EXHAUST_POSITION = new THREE.Vector3(-0.12, 0.45, -0.04); // on the right side, under the frame
 
 // ---- Physics tuning (SI units) -------------------------------------------------

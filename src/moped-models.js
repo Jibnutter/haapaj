@@ -14,7 +14,7 @@ export const WHEEL_RADIUS = 0.3; // m
 const MODELS = {
   // "mopo" by constantin.parvu, CC-BY-4.0 (see CREDITS.md)
   mopo: {
-    url: '/models/mopo.glb',
+    url: 'models/mopo.glb',
     wheelRadius: 0.649,
     axleY: 0,
     frontWheelZ: -0.022,
@@ -47,7 +47,7 @@ const MODELS = {
 
   // "Moped of Pain and Suffering" by nytemart, CC-BY-4.0 (see CREDITS.md)
   pain: {
-    url: '/models/pain.glb',
+    url: 'models/pain.glb',
     wheelRadius: 1.795,
     axleY: 1.915,
     frontWheelZ: 7.12,

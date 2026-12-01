@@ -64,7 +64,7 @@ export function createFpArms(camera, person) {
   let knuckle = null; // the left middle finger's base
   let rAnchor = null; // the same in the right hand (a snus pouch on its way to the mouth)
   let rKnuckle = null;
-  new GLTFLoader().load('/models/fp-arms.glb', (gltf) => {
+  new GLTFLoader().load('models/fp-arms.glb', (gltf) => {
     model = gltf.scene;
     const bones = {};
     model.traverse((o) => {

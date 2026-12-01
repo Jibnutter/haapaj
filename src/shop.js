@@ -27,19 +27,19 @@ const PRODUCTS = [
   { id: 'chips', name: 'Crisps', price: 2.39, shape: 'chips', colors: ['#f0c419', '#c8281e'], label: 'SIPSIT' },
   { id: 'candy', name: 'Pick & mix sweets', price: 2.99, shape: 'chips', colors: ['#e6407a', '#ffffff'], label: 'KARKKI' },
   { id: 'energy', name: 'Energy drink', price: 1.89, shape: 'can', colors: ['#1d1f24', '#7cf03c'], label: 'ENERGY',
-    wrap: '/textures/kong-strong.jpg' }, // a printed design all the way around the can
+    wrap: 'textures/kong-strong.jpg' }, // a printed design all the way around the can
   { id: 'soda', name: 'Soda 1.5 l', price: 2.19, shape: 'bottle', colors: ['#c62a20', '#ffffff'], label: 'LIMSA' },
   { id: 'sausage', name: 'Ring sausage', price: 3.29, shape: 'sausage', colors: ['#8d3b2c', '#e9c9a0'], label: '' },
   { id: 'banana', name: 'Bananas', price: 1.59, shape: 'banana', colors: ['#f2d23c', '#6b5a22'], label: '' },
   { id: 'oil', name: '2-stroke oil 1 l', price: 9.9, shape: 'jug', colors: ['#2b8a3e', '#f2f2f2'], label: '2T' },
   // Tobacco: in the cabinet by the checkout (the clerk asks for ID)
   { id: 'cigs', name: 'Cigarettes, 20 pack', price: 9.2, shape: 'pack', colors: ['#c8102e', '#ffffff'], label: 'NORTH',
-    logo: '/textures/marlboro.svg', photo: '/textures/anton.jpg' }, // a printed brand logo and warning photo
+    logo: 'textures/marlboro.svg', photo: 'textures/anton.jpg' }, // a printed brand logo and warning photo
   { id: 'cigs-blue', name: 'Cigarettes Blue, 20 pack', price: 9.2, shape: 'pack', colors: ['#1d4e9a', '#ffffff'], label: 'NORTH',
-    logo: '/textures/marlboro.svg', photo: '/textures/low-cortisol.jpg' },
+    logo: 'textures/marlboro.svg', photo: 'textures/low-cortisol.jpg' },
   { id: 'snus', name: 'Snus, original', price: 6.5, shape: 'snus', colors: ['#2a2a2a', '#d9b44a'], label: 'GENERAL' },
   { id: 'snus-mint', name: 'Snus, mint white', price: 6.9, shape: 'snus', colors: ['#e8f4f2', '#1f8a7a'], label: 'ICE' },
-  { id: 'beer', name: 'Beer 0.33 l', price: 2.49, shape: 'model', model: '/models/beer-bottle.glb', height: 0.24, width: 0.08, colors: ['#5a2a08', '#d9b23a'] },
+  { id: 'beer', name: 'Beer 0.33 l', price: 2.49, shape: 'model', model: 'models/beer-bottle.glb', height: 0.24, width: 0.08, colors: ['#5a2a08', '#d9b23a'] },
   // Medicine: sold at the drugstore (drugstore.js), not on the S-market's shelves
   { id: 'burana', name: 'Burana 400 mg', price: 6.9, shape: 'pills', colors: ['#ffffff', '#d6262e'], label: 'BURANA' },
   { id: 'panadol', name: 'Panadol 500 mg', price: 5.5, shape: 'pills', colors: ['#1d4e9a', '#ffffff'], label: 'PANADOL' },
