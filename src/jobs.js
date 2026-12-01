@@ -12,8 +12,12 @@ import { createPerson } from './person.js';
 //
 //   courier – pick up a package nobody asks about and get it to the buyer before time
 //             runs out
-//   bomb    – pick up a device, take it to the target; it arms itself there with a 10 s
-//             fuse. Be 30 m away when it goes off, or there's no pay.
+//   bomb    – pick up a device and take it to the target: the front door of a building
+//             somewhere in town. It arms itself at the door with a 10 s fuse. Be 30 m away
+//             when it goes off, or there's no pay. The blast blows the door to pieces and
+//             leaves a black hole and soot on the wall. (The flash, fire and boom all happen
+//             in the same frame: the blast's light and materials are made and compiled up
+//             front, so nothing stalls when it goes off.)
 //   pizza   – an honest job: a hot pizza to someone's door before it goes cold
 //
 // While you carry something it rides on your back.
@@ -43,7 +47,8 @@ const KINDS = {
   },
 };
 
-export function createJobs(scene, { person, clock, pizzeria }) {
+// doorSpots: { x, z, nx, nz } the street sides of buildings (town.js), for bomb targets
+export function createJobs(scene, { person, clock, pizzeria, doorSpots = [] }) {
   let offers = [];
   let job = null; // { kind, from, to, pay, step: 'pickup' | 'dropoff' | 'fuse', timeLeft, fuse }
   let message = '';
@@ -84,7 +89,6 @@ export function createJobs(scene, { person, clock, pizzeria }) {
   const planted = makeBomb();
   planted.visible = false;
   scene.add(planted);
-  const blasts = [];
   const sounds = createSounds();
 
   const ui = createTracker();
@@ -95,11 +99,18 @@ export function createJobs(scene, { person, clock, pizzeria }) {
 
   function makeOffer(kind) {
     const from = kind === 'pizza' ? { x: pizzeria.door.x, z: pizzeria.door.z } : randomSpot();
-    let to = randomSpot();
-    for (let i = 0; i < 10 && dist(from, to) < 120; i++) to = randomSpot();
+    const spot = kind === 'bomb' && doorSpots.length ? () => doorTarget() : randomSpot;
+    let to = spot();
+    for (let i = 0; i < 20 && dist(from, to) < 120; i++) to = spot();
     const d = dist(from, to);
     const k = KINDS[kind];
     return { kind, from, to, pay: Math.round(k.pay(d)), time: k.time(d), distance: d };
+  }
+
+  // A bomb target: a building's front door (the beacon stands just in front of it)
+  function doorTarget() {
+    const d = doorSpots[Math.floor(Math.random() * doorSpots.length)];
+    return { x: d.x + d.nx * 1.8, z: d.z + d.nz * 1.8, door: d };
   }
 
   function accept(index) {
@@ -107,6 +118,7 @@ export function createJobs(scene, { person, clock, pizzeria }) {
     const offer = offers[index];
     if (!offer) return false;
     job = { ...offer, step: 'pickup', timeLeft: null, fuse: 0 };
+    if (job.to.door) job.door = makeDoor(job.to.door);
     offers.splice(index, 1, makeOffer(offer.kind));
     if (job.kind !== 'pizza') spawnGangster(job.from);
     say(job.kind === 'pizza' ? 'Pizza delivery: go to the pizzeria and ask the chef for the order. It\'s marked on the map.'
@@ -235,7 +247,11 @@ export function createJobs(scene, { person, clock, pizzeria }) {
             job.step = 'fuse';
             job.fuse = FUSE;
             setCarried(null);
-            planted.position.set(job.to.x, 0.05, job.to.z);
+            const dd = job.to.door;
+            if (dd) { // at the foot of the door
+              planted.position.set(dd.x + dd.nx * 0.35, 0.05, dd.z + dd.nz * 0.35);
+              planted.rotation.y = Math.atan2(dd.nx, dd.nz);
+            } else planted.position.set(job.to.x, 0.05, job.to.z);
             planted.visible = true;
             say(`Device armed! Get away – ${FUSE} seconds!`);
             sounds.arm();
@@ -251,7 +267,7 @@ export function createJobs(scene, { person, clock, pizzeria }) {
         job.fuse -= dt;
         if (Math.ceil(job.fuse) !== Math.ceil(before) && job.fuse > 0) sounds.tick(job.fuse < 3);
         if (job.fuse <= 0) {
-          explode(job.to);
+          explode(planted.position, job.door);
           const away = Math.hypot(focus.x - job.to.x, focus.z - job.to.z);
           if (away >= SAFE_DISTANCE) {
             wallet.add(job.pay);
@@ -292,61 +308,166 @@ export function createJobs(scene, { person, clock, pizzeria }) {
   }
 
   // ---- Explosion: flash, fireball, smoke, a scorch mark, and a boom ----
-  function explode(at) {
+  // One blast rig, made now and kept in the scene (its light at 0): adding a light or a new
+  // material at the moment of the blast would make three.js recompile shaders and freeze the
+  // picture for a moment while the boom already plays. Now the flash and the boom start in
+  // the same frame.
+  const rig = new THREE.Group();
+  rig.position.set(0, -200, 0); // parked out of sight
+  scene.add(rig);
+  const blastLight = new THREE.PointLight(0xffa040, 0, 80, 1.5);
+  blastLight.position.y = 3;
+  rig.add(blastLight);
+  const fireMat = new THREE.MeshBasicMaterial({ color: 0xffb040, transparent: true, opacity: 0, depthWrite: false });
+  const fire = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), fireMat);
+  fire.position.y = 1.5;
+  rig.add(fire);
+  const smokeMat = new THREE.MeshStandardMaterial({ color: 0x2a2826, transparent: true, opacity: 0, depthWrite: false, roughness: 1 });
+  const smoke = [];
+  for (let i = 0; i < 14; i++) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), smokeMat.clone());
+    m.userData.v = new THREE.Vector3();
+    rig.add(m);
+    smoke.push(m);
+  }
+  const scorchMat = new THREE.MeshBasicMaterial({
+    color: 0x0d0b09, transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8,
+  });
+  const sootMat = new THREE.MeshBasicMaterial({ map: sootTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  let blast = null; // { t } while it's going
+  const debris = []; // door pieces: { mesh, v, spin, resting }
+
+  // Compile the blast's materials now (main.js calls this once the renderer exists)
+  function prewarm(renderer, camera) {
+    const scorch = new THREE.Mesh(new THREE.CircleGeometry(1, 8).rotateX(-Math.PI / 2), scorchMat);
+    const soot = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sootMat);
+    rig.add(scorch, soot);
+    renderer.compile(rig, camera, scene);
+    rig.remove(scorch, soot);
+  }
+
+  function explode(at, door) {
     planted.visible = false;
-    sounds.boom();
-    const group = new THREE.Group();
-    group.position.set(at.x, 0, at.z);
-    scene.add(group);
-    const light = new THREE.PointLight(0xffa040, 600, 80, 1.5);
-    light.position.y = 3;
-    group.add(light);
-    const fireMat = new THREE.MeshBasicMaterial({ color: 0xffb040, transparent: true, opacity: 1, depthWrite: false });
-    const fire = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), fireMat);
-    fire.position.y = 1.5;
-    group.add(fire);
-    const smoke = [];
-    for (let i = 0; i < 14; i++) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8),
-        new THREE.MeshStandardMaterial({ color: 0x2a2826, transparent: true, opacity: 0, depthWrite: false, roughness: 1 }));
+    rig.position.set(at.x, 0, at.z);
+    blastLight.intensity = 600;
+    fireMat.opacity = 1;
+    fire.scale.setScalar(1);
+    for (const m of smoke) {
       m.position.set((Math.random() - 0.5) * 4, 1 + Math.random() * 2, (Math.random() - 0.5) * 4);
-      m.userData.v = new THREE.Vector3((Math.random() - 0.5) * 3, 3 + Math.random() * 4, (Math.random() - 0.5) * 3);
-      group.add(m);
-      smoke.push(m);
+      m.userData.v.set((Math.random() - 0.5) * 3, 3 + Math.random() * 4, (Math.random() - 0.5) * 3);
+      if (door) m.userData.v.add(new THREE.Vector3(door.spot.nx * 3, 0, door.spot.nz * 3)); // blown out of the doorway
+      m.material.opacity = 0;
     }
-    const scorch = new THREE.Mesh(new THREE.CircleGeometry(4.5, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
-      color: 0x0d0b09, transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8,
-    }));
+    blast = { t: 0 };
+    sounds.boom(); // the same frame as the flash
+    const scorch = new THREE.Mesh(new THREE.CircleGeometry(4.5, 28).rotateX(-Math.PI / 2), scorchMat);
     scorch.position.set(at.x, 0.07, at.z);
     scene.add(scorch); // stays
-    blasts.push({ group, light, fire, fireMat, smoke, t: 0 });
+    if (door) blowDoor(door);
+  }
+
+  // The door: gone, a black hole where it was, soot around it, and its pieces flying out
+  function blowDoor(door) {
+    const { spot, slab, hole, group } = door;
+    slab.visible = false;
+    hole.visible = true;
+    const soot = new THREE.Mesh(new THREE.PlaneGeometry(5, 5.5), sootMat);
+    soot.position.set(0, 2.2, 0.03);
+    group.add(soot);
+    const out = new THREE.Vector3(spot.nx, 0, spot.nz);
+    const side = new THREE.Vector3(-spot.nz, 0, spot.nx);
+    for (let i = 0; i < 9; i++) {
+      const w = 0.2 + Math.random() * 0.45;
+      const h = 0.3 + Math.random() * 0.8;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.06), slab.material);
+      mesh.castShadow = true;
+      mesh.position.set(spot.x, 0.4 + Math.random() * 2, spot.z).addScaledVector(out, 0.3).addScaledVector(side, (Math.random() - 0.5) * 1.4);
+      mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      scene.add(mesh);
+      const v = out.clone().multiplyScalar(7 + Math.random() * 9).addScaledVector(side, (Math.random() - 0.5) * 8);
+      v.y = 3 + Math.random() * 6;
+      debris.push({ mesh, v, spin: new THREE.Vector3(Math.random() * 12 - 6, Math.random() * 12 - 6, Math.random() * 12 - 6), rest: false });
+    }
+    while (debris.length > 60) debris.shift().mesh.removeFromParent();
   }
 
   function updateBlasts(dt) {
-    for (let i = blasts.length - 1; i >= 0; i--) {
-      const b = blasts[i];
-      b.t += dt;
-      const t = b.t;
-      b.light.intensity = 600 * Math.exp(-t * 4);
+    if (blast) {
+      blast.t += dt;
+      const t = blast.t;
+      blastLight.intensity = 600 * Math.exp(-t * 4);
       const grow = Math.min(1, t / 0.5);
-      b.fire.scale.setScalar(1 + 7 * Math.sqrt(grow));
-      b.fireMat.opacity = Math.max(0, 1 - t / 0.9);
-      b.fireMat.color.setHSL(0.09 - 0.05 * grow, 1, 0.6 - 0.2 * grow);
-      for (const s of b.smoke) {
-        s.position.addScaledVector(s.userData.v, dt);
-        s.userData.v.multiplyScalar(Math.exp(-dt * 0.8));
-        s.scale.setScalar(1.5 + t * 1.8);
-        s.material.opacity = Math.min(0.75, t * 2) * Math.max(0, 1 - t / 6);
+      fire.scale.setScalar(1 + 7 * Math.sqrt(grow));
+      fireMat.opacity = Math.max(0, 1 - t / 0.9);
+      fireMat.color.setHSL(0.09 - 0.05 * grow, 1, 0.6 - 0.2 * grow);
+      for (const m of smoke) {
+        m.position.addScaledVector(m.userData.v, dt);
+        m.userData.v.multiplyScalar(Math.exp(-dt * 0.8));
+        m.scale.setScalar(1.5 + t * 1.8);
+        m.material.opacity = Math.min(0.75, t * 2) * Math.max(0, 1 - t / 6);
       }
       if (t > 6.5) {
-        scene.remove(b.group);
-        blasts.splice(i, 1);
+        blast = null;
+        blastLight.intensity = 0;
+        rig.position.set(0, -200, 0);
+      }
+    }
+    // Door pieces fly, bounce once and lie flat
+    for (const d of debris) {
+      if (d.rest) continue;
+      d.v.y -= 9.8 * dt;
+      d.mesh.position.addScaledVector(d.v, dt);
+      d.mesh.rotation.x += d.spin.x * dt;
+      d.mesh.rotation.y += d.spin.y * dt;
+      d.mesh.rotation.z += d.spin.z * dt;
+      if (d.mesh.position.y < 0.06 && d.v.y < 0) {
+        if (d.v.y < -4) { // bounce
+          d.v.y *= -0.3;
+          d.v.x *= 0.5;
+          d.v.z *= 0.5;
+          d.spin.multiplyScalar(0.4);
+        } else {
+          d.rest = true;
+          d.mesh.position.y = 0.06;
+          d.mesh.rotation.set(-Math.PI / 2, 0, Math.random() * Math.PI * 2);
+        }
       }
     }
   }
 
+  // A front door on a building's street side (spot from town.js), facing out
+  function makeDoor(spot) {
+    const group = new THREE.Group();
+    group.position.set(spot.x, 0, spot.z);
+    group.rotation.y = Math.atan2(spot.nx, spot.nz);
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x3a2f26, roughness: 0.7 });
+    const frame = (w, h, x, y) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.14), frameMat);
+      m.position.set(x, y, 0.05);
+      group.add(m);
+    };
+    frame(0.14, 2.7, -0.87, 1.35);
+    frame(0.14, 2.7, 0.87, 1.35);
+    frame(1.88, 0.14, 0, 2.7);
+    const colors = [0x6b3a22, 0x2f4f6f, 0x3f5a3a, 0x7a2a2a, 0x4a4a4a];
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.6, 0.08),
+      new THREE.MeshStandardMaterial({ color: colors[Math.floor(Math.random() * colors.length)], roughness: 0.6 }));
+    slab.position.set(0, 1.32, 0.05);
+    slab.castShadow = true;
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), new THREE.MeshStandardMaterial({ color: 0xc9a25a, metalness: 0.8, roughness: 0.3 }));
+    knob.position.set(0.6, -0.1, 0.07);
+    slab.add(knob);
+    // The blown-out doorway: black inside (same kind of material, so nothing to compile later)
+    const hole = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.6, 0.04), new THREE.MeshStandardMaterial({ color: 0x050403, roughness: 1 }));
+    hole.position.set(0, 1.32, 0.02);
+    hole.visible = false;
+    group.add(slab, hole);
+    scene.add(group);
+    return { spot, group, slab, hole };
+  }
+
   return {
-    update, accept, cancel, interact,
+    update, accept, cancel, interact, prewarm,
     get offers() { return offers; },
     get job() { return job; },
     // The current target, for the map: { x, z, color } or null
@@ -409,6 +530,26 @@ function makeBomb() {
   return g;
 }
 
+// Soot around a blown door: dark in the middle, fading out, a bit blotchy
+function sootTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  for (let i = 0; i < 14; i++) {
+    const x = 64 + (Math.random() - 0.5) * 40;
+    const y = 70 + (Math.random() - 0.5) * 50;
+    const r = 30 + Math.random() * 30;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(10,8,6,0.45)');
+    g.addColorStop(1, 'rgba(10,8,6,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 // ---- Sounds ----------------------------------------------------------------------------------
 function createSounds() {
   let ctx = null;
@@ -427,6 +568,17 @@ function createSounds() {
     o.start(t);
     o.stop(t + len + 0.05);
   };
+  // The boom's noise, made once (when the sound first starts) instead of at the blast
+  let noise = null;
+  const boomNoise = (c) => {
+    if (noise) return noise;
+    const len = 2.5;
+    noise = c.createBuffer(1, Math.ceil(c.sampleRate * len), c.sampleRate);
+    const d = noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / c.sampleRate * 2.2);
+    return noise;
+  };
+  addEventListener('keydown', () => boomNoise(ready()), { once: true });
   return {
     ping: () => { tone(880, 0, 0.12); tone(1320, 0.1, 0.18); },
     cash: (v = 0.1) => { tone(1046, 0, 0.1, 'triangle', v); tone(1318, 0.08, 0.1, 'triangle', v); tone(1568, 0.16, 0.25, 'triangle', v); },
@@ -435,12 +587,9 @@ function createSounds() {
     tick: (fast) => tone(fast ? 1800 : 1200, 0, 0.05, 'square', 0.05),
     boom() {
       const c = ready();
-      const len = 2.5;
-      const buffer = c.createBuffer(1, Math.ceil(c.sampleRate * len), c.sampleRate);
-      const d = buffer.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / c.sampleRate * 2.2);
+      if (c.state === 'suspended') c.resume();
       const src = c.createBufferSource();
-      src.buffer = buffer;
+      src.buffer = boomNoise(c); // made in advance (2.5 s of noise takes a moment to make)
       const low = c.createBiquadFilter();
       low.type = 'lowpass';
       low.frequency.setValueAtTime(1800, c.currentTime);

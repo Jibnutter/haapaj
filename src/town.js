@@ -50,6 +50,7 @@ export function createTown(scene) {
   const rand = (a, b) => a + random() * (b - a);
   const pick = (list) => list[Math.floor(random() * list.length)];
   const colliders = [];
+  const doorSpots = []; // { x, z, nx, nz }: the middle of each building's street side (addDoorSpot)
   const walls = { classic: [], modern: [], brick: [] };
   const roofs = []; // flat roofs, parapets and rooftop things (one grey material)
   const houseRoofs = []; // pitched roofs (vertex colored)
@@ -117,8 +118,20 @@ export function createTown(scene) {
     }
   }
 
+  // Where a door could go: the middle of a building's street side, and which way it faces
+  // (bomb jobs put a door there, jobs.js)
+  function addDoorSpot(x0, z0, x1, z1, facing) {
+    const [nx, nz] = facing;
+    doorSpots.push({
+      x: nx === 0 ? (x0 + x1) / 2 : nx > 0 ? x1 : x0,
+      z: nz === 0 ? (z0 + z1) / 2 : nz > 0 ? z1 : z0,
+      nx, nz,
+    });
+  }
+
   // ---- A block of flats or offices on the lot x0..x1, z0..z1 ----
   function addBlock(x0, z0, x1, z1, facing) {
+    addDoorSpot(x0, z0, x1, z1, facing); // (the street side is flush with the lot in every shape below)
     const cx = (x0 + x1) / 2;
     const cz = (z0 + z1) / 2;
     const r = Math.hypot(cx, cz);
@@ -240,6 +253,7 @@ export function createTown(scene) {
     walls.classic.push(wallGeometry(hx0 + w / 2, hz0 + d / 2, w, d, height, color, 0, Math.floor(random() * TILE_WINDOWS) / TILE_WINDOWS));
     houseRoofs.push(gableRoof(hx0, hz0, hx0 + w, hz0 + d, height, new THREE.Color(pick(HOUSE_ROOF_COLORS))));
     colliders.push({ x: hx0 + w / 2, z: hz0 + d / 2, hw: w / 2, hd: d / 2, rot: 0 });
+    addDoorSpot(hx0, hz0, hx0 + w, hz0 + d, facing);
     // A tree in the back yard, sometimes one in front
     const back = facing[0] === 0 ? [hx0 + rand(0, w), facing[1] > 0 ? hz0 - rand(3, 5) : hz0 + d + rand(3, 5)]
       : [facing[0] > 0 ? hx0 - rand(3, 5) : hx0 + w + rand(3, 5), hz0 + rand(0, d)];
@@ -350,7 +364,7 @@ export function createTown(scene) {
     lamps.setNight(night);
   }
 
-  return { colliders, setNight, updateLights: lamps.updateNearLights };
+  return { colliders, doorSpots, setNight, updateLights: lamps.updateNearLights };
 }
 
 // Four walls of a box building (no top or bottom), with UVs in meters so the window

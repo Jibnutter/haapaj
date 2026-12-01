@@ -41,7 +41,8 @@ world.apartment.person = player.person; // food is held in this person's hand
 const post = createPostProcessing(renderer, scene, camera);
 // The apartment TV plays "KEESH 3" by Keesh (YouTube)
 // Jobs (taken on the phone) and the phone itself (X)
-const jobs = createJobs(scene, { person: player.person, clock: dayNight.state, pizzeria: world.pizzeria });
+const jobs = createJobs(scene, { person: player.person, clock: dayNight.state, pizzeria: world.pizzeria, doorSpots: world.town.doorSpots });
+jobs.prewarm(renderer, camera); // the bomb blast's materials, so it doesn't stall when it goes off
 world.jobs = jobs; // F talks to job contacts first (player.js)
 const npcs = createNpcs(scene, { heightAt: world.heightAt });
 world.npcs = npcs; // then to people on the street
@@ -125,7 +126,7 @@ function updateDizzy(dt) {
     lastBlur = blur;
   }
 }
-if (import.meta.env.DEV) window.haapaj = { scene, camera, controls, world, player, dayNight, jobs, phone, fpArms };
+if (import.meta.env.DEV) window.haapaj = { scene, camera, controls, world, player, dayNight, jobs, phone, fpArms, renderer };
 const focus = player.getFocus(new THREE.Vector3());
 controls.target.copy(focus).setY(focus.y + CAMERA_TARGET_HEIGHT);
 camera.position.copy(focus).add(new THREE.Vector3(1, 4, 14)); // (replaced by the start screen camera, then Play)
